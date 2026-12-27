@@ -11,8 +11,8 @@ import {
   View,
 } from "react-native";
 import Svg, { Path, Rect } from "react-native-svg";
-import { formatJoinCode, normalizeJoinCode } from "../lib/supabase";
-import { COLORS } from "../theme";
+import { formatJoinCode } from "../lib/supabase";
+import { COLORS, FONT_FAMILY, SPACING, TYPE } from "../theme";
 import type { LiveTable } from "../types";
 import { UniversityBadge } from "./UniversityBadge";
 
@@ -20,15 +20,16 @@ function buildQrSvgPath(value: string): { size: number; path: string } {
   const qr = QRCode.create(value, { errorCorrectionLevel: "M" });
   const size = qr.modules.size;
   const data = qr.modules.data;
-  const parts: string[] = [];
-  for (let row = 0; row < size; row += 1) {
-    for (let col = 0; col < size; col += 1) {
+  const segments: string[] = [];
+
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
       if (data[row * size + col]) {
-        parts.push(`M${col} ${row}h1v1h-1z`);
+        segments.push(`M${col},${row}h1v1h-1z`);
       }
     }
   }
-  return { size, path: parts.join("") };
+  return { size, path: segments.join("") };
 }
 
 export function QrCodeModal({
@@ -37,14 +38,19 @@ export function QrCodeModal({
   onClose,
 }: {
   visible: boolean;
-  table: LiveTable;
+  table: LiveTable | null;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const cleanCode = normalizeJoinCode(table.joinCode);
-  const displayCode = formatJoinCode(cleanCode);
-  const deepLink = `campuspoker://join/${cleanCode}`;
-  const qr = useMemo(() => buildQrSvgPath(deepLink), [deepLink]);
+
+  const displayCode = table ? formatJoinCode(table.joinCode) : "";
+  const qrPayload = table ? `campuspoker://join/${table.joinCode}` : "";
+  const qr = useMemo(
+    () => (qrPayload ? buildQrSvgPath(qrPayload) : { size: 21, path: "" }),
+    [qrPayload],
+  );
+
+  if (!table) return null;
 
   const handleCopy = async () => {
     await Clipboard.setStringAsync(displayCode);
@@ -54,7 +60,7 @@ export function QrCodeModal({
 
   const handleShare = async () => {
     await Share.share({
-      message: `Join my Campus Poker ${table.mode === "tourney" ? "Tourney" : "Table"} "${table.title}"!\nCode: ${displayCode}\nScan or enter code to lock your 2 private cards.`,
+      message: `Join "${table.title}" on Campus Poker — Table Code: ${displayCode}. Tap your 2 private hole cards before we reveal!`,
     });
   };
 
@@ -62,62 +68,89 @@ export function QrCodeModal({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="slide"
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <View style={styles.header}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.title}>{table.title}</Text>
+        <View style={styles.sheet}>
+          <View style={styles.grabberWrap}>
+            <View style={styles.grabber} />
+          </View>
+
+          <View style={styles.navBar}>
+            <View style={styles.navSide} />
+            <Text style={styles.navTitle}>Table QR Code</Text>
+            <View style={[styles.navSide, { alignItems: "flex-end" }]}>
+              <Pressable onPress={onClose} style={styles.navBtn}>
+                <Text style={styles.navDoneText}>Done</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.body}>
+            <View style={styles.titleBlock}>
+              <Text style={styles.tableTitle} numberOfLines={1}>
+                {table.title}
+              </Text>
               <View style={styles.subRow}>
                 <UniversityBadge campus={table.campus} size="xs" />
                 <Text style={styles.subText}>
-                  Friends scan & lock their 2 private cards
+                  Scan to join & lock 2 private cards
                 </Text>
               </View>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
 
-          <View style={styles.qrFrame}>
-            <Svg
-              width={210}
-              height={210}
-              viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}
-            >
-              <Rect
-                x={-2}
-                y={-2}
-                width={qr.size + 4}
-                height={qr.size + 4}
-                fill="#FFFFFF"
-                rx={2}
-              />
-              <Path d={qr.path} fill="#0A0F14" />
-            </Svg>
-          </View>
+            <View style={styles.qrFrame}>
+              <Svg
+                width={208}
+                height={208}
+                viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}
+              >
+                <Rect
+                  x={-2}
+                  y={-2}
+                  width={qr.size + 4}
+                  height={qr.size + 4}
+                  fill="#FFFFFF"
+                  rx={2}
+                />
+                <Path d={qr.path} fill="#000000" />
+              </Svg>
+            </View>
 
-          <Text style={styles.codeLabel}>TABLE CODE</Text>
-          <Text style={styles.codeValue}>{displayCode}</Text>
+            <View style={styles.codeBlock}>
+              <Text style={styles.codeLabel}>TABLE CODE</Text>
+              <Text style={styles.codeValue}>{displayCode}</Text>
+            </View>
 
-          <View style={styles.actions}>
-            <Pressable onPress={handleCopy} style={styles.secondaryBtn}>
-              <Ionicons
-                name={copied ? "checkmark" : "copy-outline"}
-                size={16}
-                color={COLORS.text}
-              />
-              <Text style={styles.secondaryText}>
-                {copied ? "Copied" : "Copy Code"}
-              </Text>
-            </Pressable>
-            <Pressable onPress={handleShare} style={styles.primaryBtn}>
-              <Ionicons name="share-outline" size={16} color="#042319" />
-              <Text style={styles.primaryText}>Share Invite</Text>
-            </Pressable>
+            <View style={styles.actions}>
+              <Pressable
+                onPress={handleCopy}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
+                <Ionicons
+                  name={copied ? "checkmark" : "copy-outline"}
+                  size={18}
+                  color={COLORS.systemBlue}
+                />
+                <Text style={styles.secondaryText}>
+                  {copied ? "Copied" : "Copy Code"}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleShare}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Ionicons name="share-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryText}>Share Invite</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </View>
@@ -128,105 +161,132 @@ export function QrCodeModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(5, 8, 12, 0.85)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+    backgroundColor: COLORS.sheetBackdrop,
+    justifyContent: "flex-end",
   },
-  card: {
-    width: "100%",
-    maxWidth: 380,
+  sheet: {
     backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 22,
+    borderTopLeftRadius: SPACING.sheetRadius,
+    borderTopRightRadius: SPACING.sheetRadius,
+    paddingBottom: 28,
+  },
+  grabberWrap: {
     alignItems: "center",
+    paddingTop: 8,
+    paddingBottom: 4,
   },
-  header: {
-    width: "100%",
+  grabber: {
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.grabber,
+  },
+  navBar: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 18,
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: SPACING.page,
+    minHeight: SPACING.minTouch,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
   },
-  title: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: "900",
+  navSide: {
+    minWidth: 64,
+  },
+  navTitle: {
+    ...TYPE.headline,
+  },
+  navBtn: {
+    minHeight: SPACING.minTouch,
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  navDoneText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  body: {
+    paddingHorizontal: SPACING.sheet,
+    paddingTop: 20,
+    alignItems: "center",
+    gap: 18,
+  },
+  titleBlock: {
+    alignItems: "center",
+    gap: 6,
+  },
+  tableTitle: {
+    ...TYPE.title3,
   },
   subRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     flexWrap: "wrap",
-  },
-  subText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.surfaceElevated,
-    alignItems: "center",
     justifyContent: "center",
   },
+  subText: {
+    ...TYPE.footnote,
+  },
   qrFrame: {
-    padding: 14,
-    borderRadius: 20,
+    padding: 16,
+    borderRadius: 16,
     backgroundColor: "#FFFFFF",
-    marginBottom: 16,
+  },
+  codeBlock: {
+    alignItems: "center",
+    gap: 2,
   },
   codeLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.4,
+    ...TYPE.sectionHeader,
+    fontSize: 12,
   },
   codeValue: {
-    color: COLORS.emerald,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
     fontSize: 32,
-    fontWeight: "900",
+    fontWeight: "700",
     letterSpacing: 3,
-    marginTop: 2,
-    marginBottom: 18,
+    fontVariant: ["tabular-nums"],
   },
   actions: {
     width: "100%",
     flexDirection: "row",
     gap: 10,
+    marginTop: 4,
   },
   secondaryBtn: {
     flex: 1,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlueTint,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 13,
-    borderRadius: 14,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
   },
   secondaryText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 16,
+    fontWeight: "600",
   },
   primaryBtn: {
     flex: 1,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlue,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 13,
-    borderRadius: 14,
-    backgroundColor: COLORS.emerald,
   },
   primaryText: {
-    color: "#042319",
-    fontSize: 14,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

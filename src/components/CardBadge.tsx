@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ALL_RANKS, cardKey, SUIT_SYMBOL } from "../lib/pokerEvaluator";
-import { COLORS } from "../theme";
+import { COLORS, FONT_FAMILY, SPACING } from "../theme";
 import type { CardRank, CardSuit, PlayingCard } from "../types";
 
-const SUITS: { suit: CardSuit; symbol: string; isRed: boolean }[] = [
-  { suit: "spades", symbol: "♠", isRed: false },
-  { suit: "hearts", symbol: "♥", isRed: true },
-  { suit: "diamonds", symbol: "♦", isRed: true },
-  { suit: "clubs", symbol: "♣", isRed: false },
+const SUITS: { suit: CardSuit; symbol: string; isRed: boolean; label: string }[] = [
+  { suit: "spades", symbol: "♠", isRed: false, label: "Spades" },
+  { suit: "hearts", symbol: "♥", isRed: true, label: "Hearts" },
+  { suit: "diamonds", symbol: "♦", isRed: true, label: "Diamonds" },
+  { suit: "clubs", symbol: "♣", isRed: false, label: "Clubs" },
 ];
 
 export function CardBadge({
@@ -137,6 +137,7 @@ export function CardPicker({
                 key={slot}
                 onPress={() => onChange(cards.filter((_, idx) => idx !== slot))}
                 accessibilityLabel="Remove card"
+                style={({ pressed }) => [pressed && { opacity: 0.7 }]}
               >
                 {hidden ? (
                   <HiddenCardBack size={maxCards === 2 ? "lg" : "md"} />
@@ -148,25 +149,33 @@ export function CardPicker({
           })}
         </View>
         {cards.length > 0 ? (
-          <Pressable onPress={() => onChange([])} style={styles.clearBtn}>
+          <Pressable
+            onPress={() => onChange([])}
+            style={({ pressed }) => [
+              styles.clearBtn,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
             <Text style={styles.clearBtnText}>Clear</Text>
           </Pressable>
         ) : null}
       </View>
 
-      <View style={styles.suitRow}>
+      {/* Suit Segmented Selector */}
+      <View style={styles.suitTrack}>
         {SUITS.map((s) => {
           const active = selectedSuit === s.suit;
           return (
             <Pressable
               key={s.suit}
               onPress={() => setSelectedSuit(s.suit)}
+              accessibilityLabel={s.label}
               style={[styles.suitBtn, active && styles.suitBtnActive]}
             >
               <Text
                 style={[
                   styles.suitBtnText,
-                  { color: s.isRed ? "#F87171" : COLORS.text },
+                  { color: s.isRed ? COLORS.systemRed : COLORS.label },
                 ]}
               >
                 {s.symbol}
@@ -176,6 +185,7 @@ export function CardPicker({
         })}
       </View>
 
+      {/* Rank Grid (44pt+ Apple HIG touch targets) */}
       <View style={styles.rankGrid}>
         {ALL_RANKS.map((rank) => {
           const key = cardKey({ rank, suit: selectedSuit });
@@ -186,10 +196,11 @@ export function CardPicker({
               key={rank}
               disabled={disabled}
               onPress={() => toggleCard(rank)}
-              style={[
+              style={({ pressed }) => [
                 styles.rankBtn,
                 picked && styles.rankBtnPicked,
                 disabled && styles.rankBtnDisabled,
+                pressed && !disabled && { opacity: 0.75 },
               ]}
             >
               <Text
@@ -216,52 +227,60 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 2,
     backgroundColor: COLORS.cardWhite,
-    borderRadius: 9,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    minWidth: 42,
+    borderRadius: 8,
+    minWidth: 44,
+    height: 36,
+    paddingHorizontal: 7,
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.25,
+    shadowRadius: 2,
+    elevation: 2,
   },
   cardSm: {
-    borderRadius: 7,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    minWidth: 32,
+    minWidth: 36,
+    height: 28,
+    borderRadius: 6,
+    paddingHorizontal: 5,
   },
   cardLg: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    minWidth: 58,
+    minWidth: 62,
+    height: 50,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+  },
+  rank: {
+    fontFamily: FONT_FAMILY,
+    fontSize: 16,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  suit: {
+    fontFamily: FONT_FAMILY,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  textSm: {
+    fontSize: 13,
+  },
+  textLg: {
+    fontSize: 21,
   },
   cardBack: {
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: COLORS.felt,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald,
-    borderRadius: 9,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    minWidth: 42,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: SPACING.hairline,
+    borderColor: COLORS.separator,
+    borderRadius: 8,
+    minWidth: 44,
+    height: 36,
   },
   cardBackText: {
-    color: COLORS.emerald,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
     fontSize: 16,
-    fontWeight: "900",
-  },
-  rank: {
-    fontSize: 15,
-    fontWeight: "900",
-  },
-  suit: {
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  textSm: {
-    fontSize: 12,
-  },
-  textLg: {
-    fontSize: 21,
+    fontWeight: "600",
   },
   pickerWrap: {
     gap: 12,
@@ -274,63 +293,67 @@ const styles = StyleSheet.create({
   },
   previewSlots: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
     gap: 8,
-    flex: 1,
+    flexWrap: "wrap",
   },
   emptySlot: {
-    minWidth: 58,
-    height: 48,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    minWidth: 62,
+    height: 50,
+    borderRadius: 10,
+    borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: COLORS.borderBright,
+    borderColor: COLORS.separator,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: COLORS.surfaceSubtle,
+    paddingHorizontal: 8,
   },
   emptySlotSm: {
     minWidth: 44,
-    height: 38,
-    borderRadius: 9,
+    height: 36,
+    borderRadius: 8,
+    paddingHorizontal: 6,
   },
   emptySlotText: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
+    fontSize: 12,
+    fontWeight: "500",
   },
   clearBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: COLORS.surfaceElevated,
+    minHeight: SPACING.minTouch,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+    alignItems: "center",
   },
   clearBtnText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 15,
+    fontWeight: "500",
   },
-  suitRow: {
+  suitTrack: {
     flexDirection: "row",
-    gap: 8,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
+    padding: 2,
+    gap: 2,
   },
   suitBtn: {
     flex: 1,
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
+    minHeight: SPACING.minTouch,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
   suitBtnActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldSoft,
+    backgroundColor: "#636366",
   },
   suitBtnText: {
-    fontSize: 24,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    fontSize: 22,
+    fontWeight: "600",
   },
   rankGrid: {
     flexDirection: "row",
@@ -338,31 +361,32 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   rankBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
+    width: "18%",
+    minWidth: SPACING.minTouch,
+    minHeight: SPACING.minTouch,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
   },
   rankBtnPicked: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emerald,
+    backgroundColor: COLORS.systemBlue,
   },
   rankBtnDisabled: {
-    opacity: 0.3,
+    opacity: 0.25,
   },
   rankBtnText: {
-    color: COLORS.text,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
     fontSize: 16,
-    fontWeight: "800",
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   rankBtnTextPicked: {
-    color: "#042319",
+    color: "#FFFFFF",
+    fontWeight: "700",
   },
   rankBtnTextDisabled: {
-    color: COLORS.textMuted,
+    color: COLORS.labelTertiary,
   },
 });

@@ -3,12 +3,21 @@ import React, { useEffect, useState } from "react";
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { CAMPUS_IDS, CAMPUS_META, COLORS, type CampusId } from "../theme";
+import {
+  CAMPUS_IDS,
+  CAMPUS_META,
+  COLORS,
+  FONT_FAMILY,
+  SPACING,
+  TYPE,
+  type CampusId,
+} from "../theme";
 
 export function OnboardingModal({
   visible,
@@ -36,115 +45,232 @@ export function OnboardingModal({
   const finish = () => onComplete(name.trim() || "Daksh", campus);
 
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="slide">
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <View style={styles.topRow}>
+        <View style={styles.sheet}>
+          {/* iOS Sheet Grabber */}
+          <View style={styles.grabberWrap}>
+            <View style={styles.grabber} />
+          </View>
+
+          {/* iOS Sheet Navigation Bar */}
+          <View style={styles.navBar}>
+            <View style={styles.navSide}>
+              {step === 1 ? (
+                <Pressable
+                  onPress={() => setStep(0)}
+                  style={styles.navBtn}
+                >
+                  <Ionicons
+                    name="chevron-back"
+                    size={20}
+                    color={COLORS.systemBlue}
+                  />
+                  <Text style={styles.navBtnText}>Back</Text>
+                </Pressable>
+              ) : null}
+            </View>
             <View style={styles.dots}>
               <View style={[styles.dot, step === 0 && styles.dotActive]} />
               <View style={[styles.dot, step === 1 && styles.dotActive]} />
             </View>
-            <Pressable onPress={finish} hitSlop={10}>
-              <Text style={styles.skipText}>Skip</Text>
-            </Pressable>
+            <View style={[styles.navSide, { alignItems: "flex-end" }]}>
+              <Pressable onPress={finish} style={styles.navBtn}>
+                <Text style={styles.navBtnText}>Skip</Text>
+              </Pressable>
+            </View>
           </View>
 
-          {step === 0 ? (
-            <View style={styles.body}>
-              <View style={styles.iconCircle}>
-                <Ionicons name="videocam" size={30} color={COLORS.emerald} />
+          <ScrollView
+            contentContainerStyle={styles.scrollBody}
+            showsVerticalScrollIndicator={false}
+          >
+            {step === 0 ? (
+              <View style={styles.body}>
+                <View style={styles.heroIcon}>
+                  <Ionicons
+                    name="videocam"
+                    size={30}
+                    color={COLORS.systemBlue}
+                  />
+                </View>
+
+                <Text style={styles.title}>
+                  Film the table.{"\n"}Reveal the cards.
+                </Text>
+                <Text style={styles.subtitle}>
+                  Set your display name and university tag to host or join
+                  campus games and tourneys.
+                </Text>
+
+                {/* Inset Grouped Form */}
+                <View style={styles.group}>
+                  <Text style={styles.sectionHeader}>YOUR NAME</Text>
+                  <View style={styles.groupedBox}>
+                    <TextInput
+                      value={name}
+                      onChangeText={setName}
+                      placeholder="e.g. Daksh"
+                      placeholderTextColor={COLORS.labelTertiary}
+                      style={styles.input}
+                      maxLength={24}
+                      returnKeyType="done"
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.group}>
+                  <Text style={styles.sectionHeader}>UNIVERSITY TAG</Text>
+                  <View style={styles.groupedBox}>
+                    {CAMPUS_IDS.map((id, idx) => {
+                      const meta = CAMPUS_META[id];
+                      const active = campus === id;
+                      return (
+                        <React.Fragment key={id}>
+                          {idx > 0 ? <View style={styles.insetDivider} /> : null}
+                          <Pressable
+                            onPress={() => setCampus(id)}
+                            style={({ pressed }) => [
+                              styles.campusRow,
+                              pressed && styles.rowPressed,
+                            ]}
+                          >
+                            <View style={styles.campusRowLeft}>
+                              <View
+                                style={[
+                                  styles.campusDot,
+                                  { backgroundColor: meta.accent },
+                                ]}
+                              />
+                              <View>
+                                <Text style={styles.campusName}>{meta.name}</Text>
+                                <Text style={styles.campusFull}>
+                                  {meta.fullName}
+                                </Text>
+                              </View>
+                            </View>
+                            {active ? (
+                              <Ionicons
+                                name="checkmark"
+                                size={20}
+                                color={COLORS.systemBlue}
+                              />
+                            ) : null}
+                          </Pressable>
+                        </React.Fragment>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => setStep(1)}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>Continue</Text>
+                </Pressable>
               </View>
-              <Text style={styles.title}>Film the table.{"\n"}Reveal the cards.</Text>
-              <Text style={styles.subtitle}>
-                Pick your name & university tag to join dorm games and tourneys.
-              </Text>
+            ) : (
+              <View style={styles.body}>
+                <Text style={styles.title}>How It Works</Text>
+                <Text style={styles.subtitle}>
+                  Zero spreadsheets. Just one Table Cam and everyone's private
+                  hole cards.
+                </Text>
 
-              <Text style={styles.fieldLabel}>YOUR NAME</Text>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder="e.g. Daksh"
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.input}
-                maxLength={24}
-              />
-
-              <Text style={styles.fieldLabel}>UNIVERSITY TAG</Text>
-              <View style={styles.campusGrid}>
-                {CAMPUS_IDS.map((id) => {
-                  const meta = CAMPUS_META[id];
-                  const active = campus === id;
-                  return (
-                    <Pressable
-                      key={id}
-                      onPress={() => setCampus(id)}
+                <View style={styles.featureList}>
+                  <View style={styles.featureRow}>
+                    <View
                       style={[
-                        styles.campusChip,
-                        active && {
-                          borderColor: meta.accent,
-                          backgroundColor: meta.badgeBg,
-                        },
+                        styles.featureIconBox,
+                        { backgroundColor: COLORS.systemBlueTint },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.campusChipText,
-                          active && { color: meta.accent },
-                        ]}
-                      >
-                        {meta.name}
+                      <Ionicons
+                        name="videocam-outline"
+                        size={22}
+                        color={COLORS.systemBlue}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.featureTitle}>
+                        Prop One Phone on the Table
                       </Text>
-                    </Pressable>
-                  );
-                })}
+                      <Text style={styles.featureSub}>
+                        Start a Casual Game or Tourney to record the table and
+                        display your table QR code.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.featureDivider} />
+
+                  <View style={styles.featureRow}>
+                    <View
+                      style={[
+                        styles.featureIconBox,
+                        { backgroundColor: COLORS.systemGreenTint },
+                      ]}
+                    >
+                      <Ionicons
+                        name="qr-code-outline"
+                        size={22}
+                        color={COLORS.systemGreen}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.featureTitle}>
+                        Scan QR & Lock 2 Private Cards
+                      </Text>
+                      <Text style={styles.featureSub}>
+                        Friends scan on their own phone and tap their hole
+                        cards — kept hidden until showdown.
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.featureDivider} />
+
+                  <View style={styles.featureRow}>
+                    <View
+                      style={[
+                        styles.featureIconBox,
+                        { backgroundColor: COLORS.systemYellowTint },
+                      ]}
+                    >
+                      <Ionicons
+                        name="trophy-outline"
+                        size={22}
+                        color={COLORS.systemYellow}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.featureTitle}>
+                        Auto-Reveal Winner & Broadcast Clip
+                      </Text>
+                      <Text style={styles.featureSub}>
+                        End the hand to evaluate the winner, log it to your
+                        University Space, and export a 9:16 clip.
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={finish}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>Get Started</Text>
+                </Pressable>
               </View>
-
-              <Pressable onPress={() => setStep(1)} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Next</Text>
-                <Ionicons name="arrow-forward" size={18} color="#042319" />
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.body}>
-              <Text style={styles.title}>How it works</Text>
-              <Text style={styles.subtitle}>
-                Zero spreadsheets. Just camera + private hole cards.
-              </Text>
-
-              <View style={styles.stepList}>
-                <View style={styles.stepItem}>
-                  <View style={styles.stepNum}>
-                    <Text style={styles.stepNumText}>1</Text>
-                  </View>
-                  <Text style={styles.stepText}>
-                    Prop one phone to film the table.
-                  </Text>
-                </View>
-
-                <View style={styles.stepItem}>
-                  <View style={styles.stepNum}>
-                    <Text style={styles.stepNumText}>2</Text>
-                  </View>
-                  <Text style={styles.stepText}>
-                    Friends scan QR & tap their 2 private cards.
-                  </Text>
-                </View>
-
-                <View style={styles.stepItem}>
-                  <View style={styles.stepNum}>
-                    <Text style={styles.stepNumText}>3</Text>
-                  </View>
-                  <Text style={styles.stepText}>
-                    AI logs the hand, reveals who won, and makes the clip.
-                  </Text>
-                </View>
-              </View>
-
-              <Pressable onPress={finish} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Let's Play</Text>
-              </Pressable>
-            </View>
-          )}
+            )}
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -154,151 +280,182 @@ export function OnboardingModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(5, 8, 12, 0.9)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
+    backgroundColor: COLORS.sheetBackdrop,
+    justifyContent: "flex-end",
   },
-  card: {
-    width: "100%",
-    maxWidth: 400,
+  sheet: {
+    maxHeight: "94%",
     backgroundColor: COLORS.surface,
-    borderRadius: 26,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 24,
+    borderTopLeftRadius: SPACING.sheetRadius,
+    borderTopRightRadius: SPACING.sheetRadius,
+    paddingBottom: 24,
   },
-  topRow: {
+  grabberWrap: {
+    alignItems: "center",
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  grabber: {
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.grabber,
+  },
+  navBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
+    paddingHorizontal: SPACING.page,
+    minHeight: SPACING.minTouch,
+  },
+  navSide: {
+    minWidth: 72,
+  },
+  navBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: SPACING.minTouch,
+    paddingHorizontal: 4,
+  },
+  navBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 17,
+    fontWeight: "400",
   },
   dots: {
     flexDirection: "row",
     gap: 6,
+    alignItems: "center",
   },
   dot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.borderBright,
+    backgroundColor: COLORS.labelTertiary,
   },
   dotActive: {
-    width: 24,
-    backgroundColor: COLORS.emerald,
+    width: 20,
+    backgroundColor: COLORS.systemBlue,
   },
-  skipText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: "700",
+  scrollBody: {
+    paddingHorizontal: SPACING.sheet,
+    paddingTop: 8,
+    paddingBottom: 16,
   },
   body: {
-    gap: 14,
+    gap: 16,
   },
-  iconCircle: {
+  heroIcon: {
     width: 56,
     height: 56,
-    borderRadius: 18,
-    backgroundColor: COLORS.emeraldSoft,
+    borderRadius: 14,
+    backgroundColor: COLORS.systemBlueTint,
     alignItems: "center",
     justifyContent: "center",
   },
   title: {
-    color: COLORS.text,
-    fontSize: 28,
-    fontWeight: "900",
-    lineHeight: 33,
+    ...TYPE.largeTitle,
+    fontSize: 30,
+    lineHeight: 36,
   },
   subtitle: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...TYPE.subheadline,
   },
-  fieldLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.2,
-    marginTop: 4,
+  group: {
+    gap: 6,
+  },
+  sectionHeader: {
+    ...TYPE.sectionHeader,
+    paddingHorizontal: 14,
+  },
+  groupedBox: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
+    overflow: "hidden",
   },
   input: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: "700",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
+    fontSize: 17,
+    paddingHorizontal: 16,
+    minHeight: SPACING.minTouch,
   },
-  campusGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  campusChip: {
-    width: "48%",
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
-    alignItems: "center",
-  },
-  campusChipText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  stepList: {
-    gap: 14,
-    marginVertical: 8,
-  },
-  stepItem: {
+  campusRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 14,
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    minHeight: SPACING.minTouch,
   },
-  stepNum: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.emerald,
+  rowPressed: {
+    backgroundColor: COLORS.surfaceQuaternary,
+  },
+  campusRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  campusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  campusName: {
+    ...TYPE.body,
+    fontWeight: "500",
+  },
+  campusFull: {
+    ...TYPE.caption1,
+  },
+  insetDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 38,
+  },
+  featureList: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  featureRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 14,
+  },
+  featureDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 56,
+  },
+  featureIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  stepNumText: {
-    color: "#042319",
-    fontSize: 15,
-    fontWeight: "900",
+  featureTitle: {
+    ...TYPE.headline,
   },
-  stepText: {
-    flex: 1,
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 20,
+  featureSub: {
+    ...TYPE.footnote,
   },
   primaryBtn: {
-    marginTop: 8,
-    backgroundColor: COLORS.emerald,
-    borderRadius: 16,
-    paddingVertical: 15,
-    flexDirection: "row",
+    marginTop: 6,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlue,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
   },
   primaryBtnText: {
-    color: "#042319",
-    fontSize: 16,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "600",
   },
 });

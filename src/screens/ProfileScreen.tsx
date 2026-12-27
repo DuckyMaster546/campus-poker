@@ -11,7 +11,14 @@ import {
 import { BroadcastClipModal } from "../components/BroadcastClipModal";
 import { UniversityBadge } from "../components/UniversityBadge";
 import { useAppState } from "../state/AppStateContext";
-import { CAMPUS_IDS, CAMPUS_META, COLORS } from "../theme";
+import {
+  CAMPUS_IDS,
+  CAMPUS_META,
+  COLORS,
+  FONT_FAMILY,
+  SPACING,
+  TYPE,
+} from "../theme";
 import type { LoggedHand } from "../types";
 
 export function ProfileScreen() {
@@ -56,15 +63,17 @@ export function ProfileScreen() {
         contentContainerStyle={styles.scrollPad}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile Card */}
-        <View style={styles.profileCard}>
+        <Text style={styles.largeTitle}>You</Text>
+
+        {/* Identity & Stats Card */}
+        <View style={styles.groupedCard}>
           <View style={styles.avatarRow}>
             <View style={styles.avatar}>
               <Text style={styles.avatarLetter}>
                 {(state.profile.name[0] || "D").toUpperCase()}
               </Text>
             </View>
-            <View style={{ flex: 1, gap: 5 }}>
+            <View style={{ flex: 1, gap: 6 }}>
               {editingName ? (
                 <View style={styles.editRow}>
                   <TextInput
@@ -73,8 +82,15 @@ export function ProfileScreen() {
                     autoFocus
                     onSubmitEditing={commitName}
                     style={styles.nameInput}
+                    returnKeyType="done"
                   />
-                  <Pressable onPress={commitName} style={styles.saveBtn}>
+                  <Pressable
+                    onPress={commitName}
+                    style={({ pressed }) => [
+                      styles.saveBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
                     <Text style={styles.saveBtnText}>Save</Text>
                   </Pressable>
                 </View>
@@ -84,63 +100,39 @@ export function ProfileScreen() {
                     setNameDraft(state.profile.name);
                     setEditingName(true);
                   }}
-                  style={styles.nameRow}
+                  style={({ pressed }) => [
+                    styles.nameRow,
+                    pressed && { opacity: 0.7 },
+                  ]}
                 >
                   <Text style={styles.nameText}>{state.profile.name}</Text>
                   <Ionicons
-                    name="pencil-outline"
+                    name="pencil"
                     size={15}
-                    color={COLORS.textMuted}
+                    color={COLORS.systemBlue}
                   />
                 </Pressable>
               )}
-              <UniversityBadge campus={state.profile.campus} size="md" />
+              <UniversityBadge campus={state.profile.campus} size="sm" />
             </View>
           </View>
 
-          {/* Editable University Tag */}
-          <Text style={styles.sectionLabel}>YOUR UNIVERSITY TAG</Text>
-          <View style={styles.campusRow}>
-            {CAMPUS_IDS.map((id) => {
-              const meta = CAMPUS_META[id];
-              const active = state.profile.campus === id;
-              return (
-                <Pressable
-                  key={id}
-                  onPress={() => updateProfile(state.profile.name, id)}
-                  style={[
-                    styles.campusChip,
-                    active && {
-                      borderColor: meta.accent,
-                      backgroundColor: meta.badgeBg,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.campusChipText,
-                      active && { color: meta.accent },
-                    ]}
-                  >
-                    {meta.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <View style={styles.fullDivider} />
 
-          {/* 3 Simple Stats */}
+          {/* 3-Column Tabular Stats */}
           <View style={styles.statsRow}>
             <View style={styles.statBox}>
               <Text style={styles.statValue}>{stats.games}</Text>
               <Text style={styles.statLabel}>Games</Text>
             </View>
+            <View style={styles.statDivider} />
             <View style={styles.statBox}>
-              <Text style={[styles.statValue, { color: COLORS.emerald }]}>
+              <Text style={[styles.statValue, { color: COLORS.systemGreen }]}>
                 {stats.wins}
               </Text>
               <Text style={styles.statLabel}>Wins</Text>
             </View>
+            <View style={styles.statDivider} />
             <View style={styles.statBox}>
               <Text style={styles.statValue}>{stats.clips}</Text>
               <Text style={styles.statLabel}>Clips</Text>
@@ -148,75 +140,198 @@ export function ProfileScreen() {
           </View>
         </View>
 
-        {/* Recent Logged Clips */}
-        <Text style={styles.sectionLabel}>YOUR LOGGED HANDS</Text>
-        {myHands.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>
-              No hands logged under "{state.profile.name}" yet.
-            </Text>
+        {/* University Tag — iOS Inset Grouped Picker */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>UNIVERSITY TAG</Text>
+          <View style={styles.groupedCard}>
+            {CAMPUS_IDS.map((id, idx) => {
+              const meta = CAMPUS_META[id];
+              const active = state.profile.campus === id;
+              return (
+                <React.Fragment key={id}>
+                  {idx > 0 ? <View style={styles.insetDivider} /> : null}
+                  <Pressable
+                    onPress={() => updateProfile(state.profile.name, id)}
+                    style={({ pressed }) => [
+                      styles.listRow,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <View style={styles.rowLeft}>
+                      <View
+                        style={[
+                          styles.campusDot,
+                          { backgroundColor: meta.accent },
+                        ]}
+                      />
+                      <Text style={styles.rowTitle}>{meta.name}</Text>
+                      <Text style={styles.rowDetail}>{meta.mascot}</Text>
+                    </View>
+                    {active ? (
+                      <Ionicons
+                        name="checkmark"
+                        size={20}
+                        color={COLORS.systemBlue}
+                      />
+                    ) : null}
+                  </Pressable>
+                </React.Fragment>
+              );
+            })}
           </View>
-        ) : (
-          myHands.map((hand) => {
-            const won = hand.winnerName.toLowerCase() === myNameLower;
-            return (
-              <Pressable
-                key={hand.id}
-                onPress={() => setSelectedClip(hand)}
-                style={styles.clipRow}
-              >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={styles.clipTitle}>
-                    {won ? "👑 Won" : "Played"} · {hand.tableTitle}
-                  </Text>
-                  <Text style={styles.clipSub}>
-                    Hand #{hand.handNumber} · {hand.winnerName} (
-                    {hand.winnerHandRank})
-                  </Text>
-                </View>
-                <Ionicons
-                  name="play-circle-outline"
-                  size={24}
-                  color={COLORS.emerald}
-                />
-              </Pressable>
-            );
-          })
-        )}
+        </View>
 
-        {/* Utility Buttons + Sync Status */}
-        <View style={styles.utilitySection}>
-          <View style={styles.utilityRow}>
-            <Pressable onPress={reopenOnboarding} style={styles.utilityBtn}>
+        {/* Logged Hands — iOS Inset Grouped List */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>YOUR LOGGED HANDS</Text>
+          <View style={styles.groupedCard}>
+            {myHands.length === 0 ? (
+              <View style={styles.emptyRow}>
+                <Text style={styles.emptyText}>
+                  No hands logged under "{state.profile.name}" yet.
+                </Text>
+              </View>
+            ) : (
+              myHands.map((hand, idx) => {
+                const won = hand.winnerName.toLowerCase() === myNameLower;
+                return (
+                  <React.Fragment key={hand.id}>
+                    {idx > 0 ? <View style={styles.insetDivider} /> : null}
+                    <Pressable
+                      onPress={() => setSelectedClip(hand)}
+                      style={({ pressed }) => [
+                        styles.clipRow,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.clipIconBox,
+                          {
+                            backgroundColor: won
+                              ? COLORS.systemYellowTint
+                              : COLORS.surfaceElevated,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={won ? "trophy" : "videocam-outline"}
+                          size={18}
+                          color={
+                            won ? COLORS.systemYellow : COLORS.labelSecondary
+                          }
+                        />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.rowTitle} numberOfLines={1}>
+                          {won ? "Won" : "Played"} · {hand.tableTitle}
+                        </Text>
+                        <Text style={styles.clipSub} numberOfLines={1}>
+                          Hand #{hand.handNumber} · {hand.winnerName} (
+                          {hand.winnerHandRank})
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={18}
+                        color={COLORS.labelTertiary}
+                      />
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })
+            )}
+          </View>
+        </View>
+
+        {/* Settings & Data — iOS Inset Grouped List */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>APP & SYNC</Text>
+          <View style={styles.groupedCard}>
+            <Pressable
+              onPress={reopenOnboarding}
+              style={({ pressed }) => [
+                styles.listRow,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View style={styles.rowLeft}>
+                <Ionicons
+                  name="help-circle-outline"
+                  size={21}
+                  color={COLORS.systemBlue}
+                />
+                <Text style={styles.rowTitle}>Replay Intro</Text>
+              </View>
               <Ionicons
-                name="help-circle-outline"
-                size={17}
-                color={COLORS.text}
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
               />
-              <Text style={styles.utilityText}>Replay Intro</Text>
             </Pressable>
+
+            <View style={styles.insetDivider} />
+
             <Pressable
               onPress={() => void resetDemoData()}
-              style={styles.utilityBtn}
-            >
-              <Ionicons name="refresh-outline" size={17} color={COLORS.text} />
-              <Text style={styles.utilityText}>Reset Demo Data</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.syncPill}>
-            <View
-              style={[
-                styles.syncDot,
-                {
-                  backgroundColor:
-                    syncMode === "live" ? COLORS.emerald : COLORS.sky,
-                },
+              style={({ pressed }) => [
+                styles.listRow,
+                pressed && styles.rowPressed,
               ]}
-            />
-            <Text style={styles.syncText}>
-              {syncMode === "live" ? "Live Sync" : "Local Demo"}
-            </Text>
+            >
+              <View style={styles.rowLeft}>
+                <Ionicons
+                  name="refresh-outline"
+                  size={21}
+                  color={COLORS.systemRed}
+                />
+                <Text style={[styles.rowTitle, { color: COLORS.systemRed }]}>
+                  Reset Demo Data
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
+              />
+            </Pressable>
+
+            <View style={styles.insetDivider} />
+
+            <View style={styles.listRow}>
+              <View style={styles.rowLeft}>
+                <Ionicons
+                  name={
+                    syncMode === "live"
+                      ? "cloud-done-outline"
+                      : "phone-portrait-outline"
+                  }
+                  size={21}
+                  color={
+                    syncMode === "live"
+                      ? COLORS.systemGreen
+                      : COLORS.labelSecondary
+                  }
+                />
+                <Text style={styles.rowTitle}>Sync Status</Text>
+              </View>
+              <View style={styles.syncRight}>
+                <View
+                  style={[
+                    styles.syncDot,
+                    {
+                      backgroundColor:
+                        syncMode === "live"
+                          ? COLORS.systemGreen
+                          : COLORS.systemBlue,
+                    },
+                  ]}
+                />
+                <Text style={styles.rowDetail}>
+                  {syncMode === "live" ? "Live Sync" : "Local Demo"}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -236,37 +351,45 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
   },
   scrollPad: {
-    padding: 18,
+    paddingHorizontal: SPACING.page,
+    paddingTop: 12,
     paddingBottom: 36,
-    gap: 14,
+    gap: SPACING.section,
   },
-  profileCard: {
+  largeTitle: {
+    ...TYPE.largeTitle,
+  },
+  sectionBlock: {
+    gap: 8,
+  },
+  sectionHeader: {
+    ...TYPE.sectionHeader,
+    paddingHorizontal: 14,
+  },
+  groupedCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 20,
-    gap: 16,
+    borderRadius: SPACING.cardRadius,
+    overflow: "hidden",
   },
   avatarRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
+    padding: 16,
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 20,
-    backgroundColor: COLORS.emeraldSoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.systemBlueTint,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarLetter: {
-    color: COLORS.emerald,
-    fontSize: 26,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 24,
+    fontWeight: "700",
   },
   nameRow: {
     flexDirection: "row",
@@ -274,9 +397,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   nameText: {
-    color: COLORS.text,
-    fontSize: 22,
-    fontWeight: "900",
+    ...TYPE.title2,
   },
   editRow: {
     flexDirection: "row",
@@ -285,153 +406,125 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 1,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.emerald,
-    borderRadius: 10,
+    fontFamily: FONT_FAMILY,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 8,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: "700",
+    minHeight: 38,
+    color: COLORS.label,
+    fontSize: 17,
   },
   saveBtn: {
-    backgroundColor: COLORS.emerald,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    backgroundColor: COLORS.systemBlue,
+    paddingHorizontal: 14,
+    minHeight: 38,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
   },
   saveBtnText: {
-    color: "#042319",
-    fontSize: 13,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "600",
   },
-  sectionLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.1,
-    marginTop: 4,
-  },
-  campusRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  campusChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
-  },
-  campusChipText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: "800",
+  fullDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
   },
   statsRow: {
     flexDirection: "row",
-    gap: 10,
+    alignItems: "center",
+    paddingVertical: 14,
   },
   statBox: {
     flex: 1,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 14,
     alignItems: "center",
     gap: 2,
   },
+  statDivider: {
+    width: SPACING.hairline,
+    height: 28,
+    backgroundColor: COLORS.separator,
+  },
   statValue: {
-    color: COLORS.text,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
     fontSize: 22,
-    fontWeight: "900",
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   statLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
+    ...TYPE.caption1,
   },
-  emptyCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 20,
+  listRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: SPACING.minTouch,
+    gap: 10,
+  },
+  rowPressed: {
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  rowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    flex: 1,
+  },
+  rowTitle: {
+    ...TYPE.body,
+  },
+  rowDetail: {
+    ...TYPE.subheadline,
+  },
+  campusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  insetDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 16,
+  },
+  emptyRow: {
+    padding: 18,
     alignItems: "center",
   },
   emptyText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
+    ...TYPE.footnote,
   },
   clipRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 15,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 58,
   },
-  clipTitle: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  clipSub: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-  },
-  utilitySection: {
-    marginTop: 10,
-    gap: 12,
-    alignItems: "center",
-  },
-  utilityRow: {
-    width: "100%",
-    flexDirection: "row",
-    gap: 10,
-  },
-  utilityBtn: {
-    flex: 1,
-    flexDirection: "row",
+  clipIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    backgroundColor: COLORS.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingVertical: 13,
   },
-  utilityText: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "800",
+  clipSub: {
+    ...TYPE.footnote,
+    fontVariant: ["tabular-nums"],
   },
-  syncPill: {
+  syncRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    gap: 6,
   },
   syncDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
-  },
-  syncText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
   },
 });

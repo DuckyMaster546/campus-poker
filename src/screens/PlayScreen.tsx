@@ -11,14 +11,15 @@ import {
   View,
 } from "react-native";
 import { BroadcastClipModal } from "../components/BroadcastClipModal";
-import { CardBadge, CardPicker, HiddenCardBack } from "../components/CardBadge";
+import { CardPicker, HiddenCardBack } from "../components/CardBadge";
 import { QrCodeModal } from "../components/QrCodeModal";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { UniversityBadge } from "../components/UniversityBadge";
 import { dealRandomBoard } from "../lib/pokerEvaluator";
 import { formatJoinCode } from "../lib/supabase";
 import { DEFAULT_BLIND_LEVELS, formatClock } from "../lib/tournament";
 import { useAppState } from "../state/AppStateContext";
-import { COLORS } from "../theme";
+import { COLORS, FONT_FAMILY, SPACING, TYPE } from "../theme";
 import type {
   LoggedHand,
   PlayingCard,
@@ -39,6 +40,7 @@ export function PlayScreen() {
     addDemoFriendToTable,
     setActiveTableClip,
     revealHandAndLog,
+    reopenOnboarding,
   } = useAppState();
 
   // Landing sub-modes
@@ -237,57 +239,72 @@ export function PlayScreen() {
 
     return (
       <View style={styles.screen}>
+        {/* Native iOS Navigation Bar */}
+        <View style={styles.navBar}>
+          <Pressable
+            onPress={leaveActiveTable}
+            style={({ pressed }) => [
+              styles.backBtn,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Ionicons
+              name="chevron-back"
+              size={22}
+              color={COLORS.systemBlue}
+            />
+            <Text style={styles.backBtnText}>Play</Text>
+          </Pressable>
+
+          <View style={styles.navCenter}>
+            <Text style={styles.navTitle} numberOfLines={1}>
+              {activeTable.title}
+            </Text>
+            <Text style={styles.navSubtitle}>
+              {activeTable.mode === "tourney" ? "Tourney" : "Game"} · Hand #
+              {activeTable.handNumber}
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={() => setQrVisible(true)}
+            style={({ pressed }) => [
+              styles.qrPillBtn,
+              pressed && { opacity: 0.75 },
+            ]}
+          >
+            <Ionicons
+              name="qr-code-outline"
+              size={16}
+              color={COLORS.systemBlue}
+            />
+            <Text style={styles.qrPillText}>
+              {formatJoinCode(activeTable.joinCode)}
+            </Text>
+          </Pressable>
+        </View>
+
         <ScrollView
           contentContainerStyle={styles.scrollPad}
           showsVerticalScrollIndicator={false}
         >
-          {/* Compact Top Bar */}
-          <View style={styles.camTopBar}>
-            <Pressable onPress={leaveActiveTable} style={styles.iconBtn}>
-              <Ionicons name="chevron-back" size={20} color={COLORS.text} />
-            </Pressable>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.camTitle} numberOfLines={1}>
-                {activeTable.title}
-              </Text>
-              <View style={styles.camSubRow}>
-                <View
-                  style={[
-                    styles.modePill,
-                    activeTable.mode === "tourney" && styles.modePillTourney,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.modePillText,
-                      activeTable.mode === "tourney" && { color: COLORS.gold },
-                    ]}
-                  >
-                    {activeTable.mode === "tourney" ? "TOURNEY" : "GAME"}
-                  </Text>
-                </View>
-                <Text style={styles.camHandLabel}>
-                  Hand #{activeTable.handNumber}
-                </Text>
-              </View>
-            </View>
-            <Pressable onPress={() => setQrVisible(true)} style={styles.qrBtn}>
-              <Ionicons name="qr-code-outline" size={18} color="#042319" />
-              <Text style={styles.qrBtnText}>
-                {formatJoinCode(activeTable.joinCode)}
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Compact Tourney Blind Bar (only in Tourney mode) */}
+          {/* Compact Tourney Blind Bar */}
           {activeTable.mode === "tourney" ? (
             <View style={styles.blindBar}>
-              <View>
-                <Text style={styles.blindLevel}>
-                  LVL {currentBlind.level} · {currentBlind.smallBlind}/
-                  {currentBlind.bigBlind}
-                  {currentBlind.ante > 0 ? ` (${currentBlind.ante} ante)` : ""}
-                </Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={styles.blindHeaderRow}>
+                  <View style={styles.tourneyBadge}>
+                    <Text style={styles.tourneyBadgeText}>
+                      LEVEL {currentBlind.level}
+                    </Text>
+                  </View>
+                  <Text style={styles.blindStakes}>
+                    {currentBlind.smallBlind}/{currentBlind.bigBlind}
+                    {currentBlind.ante > 0
+                      ? ` · ${currentBlind.ante} ante`
+                      : ""}
+                  </Text>
+                </View>
               </View>
               <View style={styles.blindControls}>
                 <Text style={styles.blindClock}>
@@ -295,12 +312,16 @@ export function PlayScreen() {
                 </Text>
                 <Pressable
                   onPress={() => setBlindRunning((r) => !r)}
-                  style={styles.blindMiniBtn}
+                  accessibilityLabel={blindRunning ? "Pause clock" : "Resume clock"}
+                  style={({ pressed }) => [
+                    styles.blindMiniBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
                 >
                   <Ionicons
                     name={blindRunning ? "pause" : "play"}
-                    size={14}
-                    color={COLORS.text}
+                    size={16}
+                    color={COLORS.label}
                   />
                 </Pressable>
                 <Pressable
@@ -314,26 +335,34 @@ export function PlayScreen() {
                       DEFAULT_BLIND_LEVELS[next].durationMinutes * 60,
                     );
                   }}
-                  style={styles.blindMiniBtn}
+                  accessibilityLabel="Next blind level"
+                  style={({ pressed }) => [
+                    styles.blindMiniBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
                 >
                   <Ionicons
                     name="play-skip-forward"
-                    size={14}
-                    color={COLORS.text}
+                    size={16}
+                    color={COLORS.label}
                   />
                 </Pressable>
               </View>
             </View>
           ) : null}
 
-          {/* Main Table Camera Viewfinder */}
+          {/* Table Camera Viewfinder */}
           <View style={styles.viewfinder}>
             <View style={styles.viewfinderTop}>
               <View style={styles.recPill}>
                 <View
                   style={[
                     styles.recDot,
-                    isRecording && { backgroundColor: COLORS.crimson },
+                    isRecording
+                      ? { backgroundColor: COLORS.systemRed }
+                      : activeTable.activeClipUri
+                        ? { backgroundColor: COLORS.systemGreen }
+                        : { backgroundColor: COLORS.labelSecondary },
                   ]}
                 />
                 <Text style={styles.recPillText}>
@@ -348,26 +377,37 @@ export function PlayScreen() {
             </View>
 
             <View style={styles.viewfinderCenter}>
-              <Ionicons
-                name={
-                  isRecording
-                    ? "radio-button-on"
-                    : activeTable.activeClipUri
-                      ? "checkmark-circle"
-                      : "videocam-outline"
-                }
-                size={46}
-                color={
-                  isRecording
-                    ? COLORS.crimson
-                    : activeTable.activeClipUri
-                      ? COLORS.emerald
-                      : COLORS.textSecondary
-                }
-              />
+              <View
+                style={[
+                  styles.camIconCircle,
+                  isRecording && { backgroundColor: COLORS.systemRedTint },
+                  !isRecording &&
+                    activeTable.activeClipUri && {
+                      backgroundColor: COLORS.systemGreenTint,
+                    },
+                ]}
+              >
+                <Ionicons
+                  name={
+                    isRecording
+                      ? "radio-button-on"
+                      : activeTable.activeClipUri
+                        ? "checkmark-circle"
+                        : "videocam-outline"
+                  }
+                  size={34}
+                  color={
+                    isRecording
+                      ? COLORS.systemRed
+                      : activeTable.activeClipUri
+                        ? COLORS.systemGreen
+                        : COLORS.labelSecondary
+                  }
+                />
+              </View>
               <Text style={styles.viewfinderHeadline}>
                 {isRecording
-                  ? "Recording Table..."
+                  ? "Recording Table"
                   : activeTable.activeClipUri
                     ? "Table Clip Captured"
                     : "Prop phone facing the table"}
@@ -382,86 +422,111 @@ export function PlayScreen() {
             <View style={styles.viewfinderActions}>
               <Pressable
                 onPress={handleRecordCamera}
-                style={[
+                style={({ pressed }) => [
                   styles.recordBtn,
                   isRecording && styles.recordBtnActive,
+                  pressed && { opacity: 0.85 },
                 ]}
               >
                 <Ionicons
-                  name={isRecording ? "stop" : "videocam"}
+                  name={isRecording ? "stop" : "radio-button-on"}
                   size={18}
                   color="#FFFFFF"
                 />
                 <Text style={styles.recordBtnText}>
-                  {isRecording ? "Stop Recording" : "Record Table Clip"}
+                  {isRecording ? "Stop Recording" : "Record Clip"}
                 </Text>
               </Pressable>
-              <Pressable onPress={handleUploadClip} style={styles.uploadBtn}>
+              <Pressable
+                onPress={handleUploadClip}
+                style={({ pressed }) => [
+                  styles.uploadBtn,
+                  pressed && { opacity: 0.8 },
+                ]}
+              >
                 <Ionicons
                   name="cloud-upload-outline"
                   size={18}
-                  color={COLORS.text}
+                  color={COLORS.label}
                 />
                 <Text style={styles.uploadBtnText}>Upload</Text>
               </Pressable>
             </View>
           </View>
 
-          {/* Seated Players Strip (Private Cards Locked) */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              SEATED PLAYERS ({lockedCount}/{activeTable.seats.length} LOCKED)
-            </Text>
-            <Pressable onPress={addDemoFriendToTable} style={styles.addFriendBtn}>
-              <Ionicons name="person-add-outline" size={14} color={COLORS.emerald} />
-              <Text style={styles.addFriendText}>+ Demo Friend</Text>
-            </Pressable>
-          </View>
+          {/* Seated Players — iOS Inset Grouped List */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionHeader}>
+                SEATED PLAYERS ({lockedCount}/{activeTable.seats.length} LOCKED)
+              </Text>
+              <Pressable
+                onPress={addDemoFriendToTable}
+                style={({ pressed }) => [
+                  styles.inlineActionBtn,
+                  pressed && { opacity: 0.6 },
+                ]}
+              >
+                <Ionicons
+                  name="person-add-outline"
+                  size={15}
+                  color={COLORS.systemBlue}
+                />
+                <Text style={styles.inlineActionText}>Demo Friend</Text>
+              </Pressable>
+            </View>
 
-          <View style={styles.seatsList}>
-            {activeTable.seats.map((seat) => (
-              <View key={seat.id} style={styles.seatCard}>
-                <View style={styles.seatLeft}>
-                  <Text style={styles.seatName}>{seat.name}</Text>
-                  <UniversityBadge campus={seat.university} size="xs" />
-                </View>
-                <View style={styles.seatRight}>
-                  {seat.locked && seat.holeCards.length === 2 ? (
-                    <View style={styles.lockedPill}>
-                      <Text style={styles.lockedText}>🔒 Cards Locked</Text>
+            <View style={styles.groupedCard}>
+              {activeTable.seats.map((seat, idx) => (
+                <React.Fragment key={seat.id}>
+                  {idx > 0 ? <View style={styles.insetDivider} /> : null}
+                  <View style={styles.seatRow}>
+                    <View style={styles.seatLeft}>
+                      <Text style={styles.seatName}>{seat.name}</Text>
+                      <UniversityBadge campus={seat.university} size="xs" />
                     </View>
-                  ) : (
-                    <Text style={styles.waitingText}>Picking cards…</Text>
-                  )}
-                </View>
-              </View>
-            ))}
+                    {seat.locked && seat.holeCards.length === 2 ? (
+                      <View style={styles.lockedPill}>
+                        <Ionicons
+                          name="lock-closed"
+                          size={12}
+                          color={COLORS.systemGreen}
+                        />
+                        <Text style={styles.lockedText}>Locked</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.waitingText}>Picking cards…</Text>
+                    )}
+                  </View>
+                </React.Fragment>
+              ))}
+            </View>
           </View>
         </ScrollView>
 
-        {/* Big Bottom CTA: End Hand & Reveal Winner */}
+        {/* Bottom Primary CTA */}
         <View style={styles.bottomBar}>
           <Pressable
             onPress={openRevealModal}
             disabled={lockedCount === 0}
-            style={[
-              styles.revealCta,
-              lockedCount === 0 && { opacity: 0.45 },
+            style={({ pressed }) => [
+              styles.primaryCta,
+              lockedCount === 0 && { opacity: 0.4 },
+              pressed && lockedCount > 0 && { opacity: 0.85 },
             ]}
           >
-            <Ionicons name="sparkles" size={20} color="#042319" />
-            <Text style={styles.revealCtaText}>End Hand & Reveal Winner</Text>
+            <Ionicons name="trophy-outline" size={19} color="#FFFFFF" />
+            <Text style={styles.primaryCtaText}>End Hand & Reveal Winner</Text>
           </Pressable>
         </View>
 
-        {/* QR Code Modal */}
         <QrCodeModal
           visible={qrVisible}
           table={activeTable}
           onClose={() => setQrVisible(false)}
         />
 
-        {/* Reveal Board Cards Modal */}
+        {/* Reveal Board Cards — iOS Sheet */}
         <Modal
           visible={revealOpen}
           transparent
@@ -470,57 +535,78 @@ export function PlayScreen() {
         >
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Confirm 5 Board Cards</Text>
+              <View style={styles.grabberWrap}>
+                <View style={styles.grabber} />
+              </View>
+              <View style={styles.sheetNavBar}>
                 <Pressable
                   onPress={() => setRevealOpen(false)}
-                  style={styles.iconBtn}
+                  style={styles.sheetNavBtn}
                 >
-                  <Ionicons name="close" size={18} color={COLORS.text} />
+                  <Text style={styles.sheetCancelText}>Cancel</Text>
                 </Pressable>
+                <Text style={styles.sheetNavTitle}>5 Board Cards</Text>
+                <View style={{ minWidth: 64 }} />
               </View>
 
-              <Pressable onPress={handleAiAutoBoard} style={styles.aiAutoBtn}>
-                <Ionicons name="sparkles-outline" size={16} color={COLORS.sky} />
-                <Text style={styles.aiAutoBtnText}>
-                  AI Auto-Detect Board from Table Cam
-                </Text>
-              </Pressable>
-
-              <CardPicker
-                cards={boardCards}
-                maxCards={5}
-                disabledCards={usedHoleCards}
-                onChange={setBoardCards}
-              />
-
-              <TextInput
-                value={handNote}
-                onChangeText={setHandNote}
-                placeholder="Optional: what happened? (e.g. all-in on the river)"
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.noteInput}
-              />
-
-              <Pressable
-                onPress={handleConfirmReveal}
-                disabled={boardCards.length !== 5 || revealing}
-                style={[
-                  styles.revealCta,
-                  (boardCards.length !== 5 || revealing) && { opacity: 0.45 },
-                ]}
+              <ScrollView
+                contentContainerStyle={styles.sheetBody}
+                showsVerticalScrollIndicator={false}
               >
-                <Text style={styles.revealCtaText}>
-                  {revealing
-                    ? "Evaluating Winner…"
-                    : `Reveal Cards & Declare Winner (${boardCards.length}/5)`}
-                </Text>
-              </Pressable>
+                <Pressable
+                  onPress={handleAiAutoBoard}
+                  style={({ pressed }) => [
+                    styles.tintedBtn,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <Ionicons
+                    name="sparkles-outline"
+                    size={17}
+                    color={COLORS.systemBlue}
+                  />
+                  <Text style={styles.tintedBtnText}>
+                    AI Auto-Detect Board from Table Cam
+                  </Text>
+                </Pressable>
+
+                <CardPicker
+                  cards={boardCards}
+                  maxCards={5}
+                  disabledCards={usedHoleCards}
+                  onChange={setBoardCards}
+                />
+
+                <TextInput
+                  value={handNote}
+                  onChangeText={setHandNote}
+                  placeholder="Optional note (e.g. all-in on the river)"
+                  placeholderTextColor={COLORS.labelTertiary}
+                  style={styles.input}
+                />
+
+                <Pressable
+                  onPress={handleConfirmReveal}
+                  disabled={boardCards.length !== 5 || revealing}
+                  style={({ pressed }) => [
+                    styles.primaryCta,
+                    (boardCards.length !== 5 || revealing) && { opacity: 0.4 },
+                    pressed &&
+                      boardCards.length === 5 &&
+                      !revealing && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={styles.primaryCtaText}>
+                    {revealing
+                      ? "Evaluating Winner…"
+                      : `Reveal Cards & Declare Winner (${boardCards.length}/5)`}
+                  </Text>
+                </Pressable>
+              </ScrollView>
             </View>
           </View>
         </Modal>
 
-        {/* 9:16 Broadcast Clip Card */}
         <BroadcastClipModal
           visible={Boolean(revealedClip)}
           hand={revealedClip}
@@ -540,51 +626,75 @@ export function PlayScreen() {
 
     return (
       <View style={styles.screen}>
+        {/* Native iOS Navigation Bar */}
+        <View style={styles.navBar}>
+          <Pressable
+            onPress={leaveActiveTable}
+            style={({ pressed }) => [
+              styles.backBtn,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Ionicons
+              name="chevron-back"
+              size={22}
+              color={COLORS.systemBlue}
+            />
+            <Text style={styles.backBtnText}>Play</Text>
+          </Pressable>
+
+          <View style={styles.navCenter}>
+            <Text style={styles.navTitle} numberOfLines={1}>
+              {activeTable.title}
+            </Text>
+            <Text style={styles.navSubtitle}>
+              Hand #{activeTable.handNumber} · Seat: {activeSeat.name}
+            </Text>
+          </View>
+
+          <View style={{ justifyContent: "center" }}>
+            <UniversityBadge campus={activeTable.hostUniversity} size="xs" />
+          </View>
+        </View>
+
         <ScrollView
           contentContainerStyle={styles.scrollPad}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.camTopBar}>
-            <Pressable onPress={leaveActiveTable} style={styles.iconBtn}>
-              <Ionicons name="chevron-back" size={20} color={COLORS.text} />
-            </Pressable>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.camTitle} numberOfLines={1}>
-                {activeTable.title}
-              </Text>
-              <View style={styles.camSubRow}>
-                <UniversityBadge campus={activeTable.hostUniversity} size="xs" />
-                <Text style={styles.camHandLabel}>
-                  Hand #{activeTable.handNumber} · Seat: {activeSeat.name}
-                </Text>
-              </View>
-            </View>
-          </View>
-
           <View style={styles.privateCardBox}>
             <View style={styles.privateHeader}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.privateTitle}>Your 2 Private Cards</Text>
                 <Text style={styles.privateSub}>
-                  Hidden from everyone until the host ends the hand.
+                  Hidden until the host ends the hand.
                 </Text>
               </View>
               <Pressable
                 onPress={() => setHideCards((h) => !h)}
-                style={styles.hideToggleBtn}
+                style={({ pressed }) => [
+                  styles.hideToggleBtn,
+                  pressed && { opacity: 0.7 },
+                ]}
               >
+                <Ionicons
+                  name={hideCards ? "eye-outline" : "eye-off-outline"}
+                  size={16}
+                  color={COLORS.systemBlue}
+                />
                 <Text style={styles.hideToggleText}>
-                  {hideCards ? "Show 👁️" : "Hide 🙈"}
+                  {hideCards ? "Show" : "Hide"}
                 </Text>
               </Pressable>
             </View>
 
             {hideCards && draftCards.length === 2 ? (
               <View style={styles.hiddenPreview}>
-                <HiddenCardBack size="lg" />
-                <HiddenCardBack size="lg" />
+                <View style={styles.hiddenCardsRow}>
+                  <HiddenCardBack size="lg" />
+                  <HiddenCardBack size="lg" />
+                </View>
                 <Text style={styles.hiddenHint}>
-                  Privacy shield on — tap Show to edit
+                  Privacy shield active — tap Show to edit
                 </Text>
               </View>
             ) : (
@@ -599,15 +709,16 @@ export function PlayScreen() {
             <Pressable
               onPress={handleLockCards}
               disabled={draftCards.length !== 2}
-              style={[
-                styles.revealCta,
-                draftCards.length !== 2 && { opacity: 0.45 },
+              style={({ pressed }) => [
+                styles.primaryCta,
+                draftCards.length !== 2 && { opacity: 0.4 },
+                pressed && draftCards.length === 2 && { opacity: 0.85 },
               ]}
             >
-              <Ionicons name="lock-closed" size={18} color="#042319" />
-              <Text style={styles.revealCtaText}>
+              <Ionicons name="lock-closed" size={17} color="#FFFFFF" />
+              <Text style={styles.primaryCtaText}>
                 {lockedToast
-                  ? "Locked In! Sent to Table Cam"
+                  ? "Locked In — Sent to Table Cam"
                   : activeSeat.locked && draftCards.length === 2
                     ? "Update Locked Cards"
                     : "Lock In My Cards"}
@@ -618,18 +729,32 @@ export function PlayScreen() {
           {latestHandForTable ? (
             <Pressable
               onPress={() => setRevealedClip(latestHandForTable)}
-              style={styles.lastRevealBanner}
+              style={({ pressed }) => [
+                styles.lastRevealBanner,
+                pressed && { opacity: 0.8 },
+              ]}
             >
-              <View style={{ flex: 1, gap: 3 }}>
+              <View style={styles.revealIconBox}>
+                <Ionicons
+                  name="trophy"
+                  size={20}
+                  color={COLORS.systemYellow}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
                 <Text style={styles.lastRevealEyebrow}>
                   LAST HAND REVEAL · #{latestHandForTable.handNumber}
                 </Text>
-                <Text style={styles.lastRevealHeadline}>
-                  👑 {latestHandForTable.winnerName} won with{" "}
+                <Text style={styles.lastRevealHeadline} numberOfLines={1}>
+                  {latestHandForTable.winnerName} won ·{" "}
                   {latestHandForTable.winnerHandRank}
                 </Text>
               </View>
-              <Ionicons name="play-circle" size={28} color={COLORS.emerald} />
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
+              />
             </Pressable>
           ) : null}
         </ScrollView>
@@ -644,84 +769,134 @@ export function PlayScreen() {
   }
 
   // =========================================================================
-  // VIEW 3: CLEAN PLAY LANDING (2 Obvious Big Actions)
+  // VIEW 3: PLAY LANDING (iOS Large Title + Inset Grouped Actions)
   // =========================================================================
   const demoTable = state.tables[0];
 
   return (
     <View style={styles.screen}>
+      {/* Subtle iOS Top Utility Row */}
+      <View style={styles.largeTitleTopBar}>
+        <UniversityBadge campus={state.profile.campus} size="sm" />
+        <Pressable
+          onPress={reopenOnboarding}
+          accessibilityLabel="How Campus Poker works"
+          style={({ pressed }) => [
+            styles.topIconBtn,
+            pressed && { opacity: 0.6 },
+          ]}
+        >
+          <Ionicons
+            name="help-circle-outline"
+            size={24}
+            color={COLORS.systemBlue}
+          />
+        </Pressable>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.landingPad}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.landingHeader}>
-          <View style={styles.landingIdentity}>
-            <Text style={styles.brandTitle}>Campus Poker</Text>
-            <UniversityBadge campus={state.profile.campus} size="sm" />
-          </View>
-          <Text style={styles.brandSub}>
-            Film the table. Lock your 2 private cards. Auto-reveal who won.
+        <View style={styles.largeTitleHeader}>
+          <Text style={styles.largeTitle}>Play</Text>
+          <Text style={styles.largeTitleSub}>
+            Film the table, lock your 2 private cards, and auto-reveal the
+            winner.
           </Text>
         </View>
 
-        {/* Big Action 1: Host Game / Tourney */}
-        <Pressable
-          onPress={() => setSetupOpen(true)}
-          style={styles.heroCardPrimary}
-        >
-          <View style={styles.heroIconPrimary}>
-            <Ionicons name="videocam" size={28} color="#042319" />
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.heroTitlePrimary}>Host Game / Tourney</Text>
-            <Text style={styles.heroSubPrimary}>
-              Start the Table Cam & show a QR code for friends to join
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={22} color="#042319" />
-        </Pressable>
-
-        {/* Big Action 2: Join with QR / Code */}
-        <Pressable
-          onPress={() => {
-            setJoinError(null);
-            setJoinOpen(true);
-          }}
-          style={styles.heroCardSecondary}
-        >
-          <View style={styles.heroIconSecondary}>
-            <Ionicons name="qr-code" size={26} color={COLORS.emerald} />
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.heroTitleSecondary}>Join with QR / Code</Text>
-            <Text style={styles.heroSubSecondary}>
-              Enter the 6-char table code & tap your 2 private hole cards
-            </Text>
-          </View>
-          <Ionicons
-            name="chevron-forward"
-            size={22}
-            color={COLORS.textSecondary}
-          />
-        </Pressable>
-
-        {/* Subtle Quick-Test Live Table */}
-        {demoTable ? (
-          <View style={styles.quickResumeCard}>
-            <View style={{ flex: 1, gap: 3 }}>
-              <Text style={styles.quickEyebrow}>LIVE DEMO TABLE</Text>
-              <Text style={styles.quickTitle}>{demoTable.title}</Text>
-              <Text style={styles.quickMeta}>
-                Code {formatJoinCode(demoTable.joinCode)} ·{" "}
-                {demoTable.seats.length} players locked in
-              </Text>
-            </View>
+        {/* Primary Actions — iOS Inset Grouped Container */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>START OR JOIN</Text>
+          <View style={styles.groupedCard}>
             <Pressable
-              onPress={() => openExistingTableAsHost(demoTable.id)}
-              style={styles.quickOpenBtn}
+              onPress={() => setSetupOpen(true)}
+              style={({ pressed }) => [
+                styles.actionRow,
+                pressed && styles.rowPressed,
+              ]}
             >
-              <Text style={styles.quickOpenText}>Open Cam</Text>
+              <View
+                style={[
+                  styles.actionIconBox,
+                  { backgroundColor: COLORS.systemBlue },
+                ]}
+              >
+                <Ionicons name="videocam" size={22} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.actionTitle}>Host Game or Tourney</Text>
+                <Text style={styles.actionSub}>
+                  Open Table Cam & show a QR code for friends
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
+              />
             </Pressable>
+
+            <View style={styles.actionDivider} />
+
+            <Pressable
+              onPress={() => {
+                setJoinError(null);
+                setJoinOpen(true);
+              }}
+              style={({ pressed }) => [
+                styles.actionRow,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View
+                style={[
+                  styles.actionIconBox,
+                  { backgroundColor: COLORS.systemGreen },
+                ]}
+              >
+                <Ionicons name="qr-code-outline" size={22} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.actionTitle}>Join with QR or Code</Text>
+                <Text style={styles.actionSub}>
+                  Enter a 6-character code & lock 2 private cards
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
+              />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Live Demo Table — iOS Inset Grouped Card */}
+        {demoTable ? (
+          <View style={styles.sectionBlock}>
+            <Text style={styles.sectionHeader}>LIVE DEMO TABLE</Text>
+            <View style={styles.groupedCard}>
+              <View style={styles.demoRow}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.actionTitle}>{demoTable.title}</Text>
+                  <Text style={styles.actionSub}>
+                    Code {formatJoinCode(demoTable.joinCode)} ·{" "}
+                    {demoTable.seats.length} players locked in
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => openExistingTableAsHost(demoTable.id)}
+                  style={({ pressed }) => [
+                    styles.openCamBtn,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <Text style={styles.openCamText}>Open Cam</Text>
+                </Pressable>
+              </View>
+            </View>
           </View>
         ) : null}
 
@@ -730,7 +905,7 @@ export function PlayScreen() {
         </Text>
       </ScrollView>
 
-      {/* Host 1-Screen Setup Sheet */}
+      {/* Host Setup — iOS Sheet */}
       <Modal
         visible={setupOpen}
         transparent
@@ -739,89 +914,87 @@ export function PlayScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Host a Table</Text>
+            <View style={styles.grabberWrap}>
+              <View style={styles.grabber} />
+            </View>
+            <View style={styles.sheetNavBar}>
               <Pressable
                 onPress={() => setSetupOpen(false)}
-                style={styles.iconBtn}
+                style={styles.sheetNavBtn}
               >
-                <Ionicons name="close" size={18} color={COLORS.text} />
+                <Text style={styles.sheetCancelText}>Cancel</Text>
               </Pressable>
+              <Text style={styles.sheetNavTitle}>Host a Table</Text>
+              <View style={{ minWidth: 64 }} />
             </View>
 
-            <Text style={styles.fieldLabel}>TABLE NAME</Text>
-            <TextInput
-              value={hostTitle}
-              onChangeText={setHostTitle}
-              placeholder="Friday Dorm Table"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.input}
-            />
+            <ScrollView
+              contentContainerStyle={styles.sheetBody}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>TABLE NAME</Text>
+                <TextInput
+                  value={hostTitle}
+                  onChangeText={setHostTitle}
+                  placeholder="Friday Dorm Table"
+                  placeholderTextColor={COLORS.labelTertiary}
+                  style={styles.input}
+                />
+              </View>
 
-            <Text style={styles.fieldLabel}>MODE</Text>
-            <View style={styles.pillRow}>
-              {(["game", "tourney"] as TableMode[]).map((m) => (
-                <Pressable
-                  key={m}
-                  onPress={() => setHostMode(m)}
-                  style={[
-                    styles.choicePill,
-                    hostMode === m && styles.choicePillActive,
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>MODE</Text>
+                <SegmentedControl
+                  options={[
+                    { value: "game", label: "Casual Game" },
+                    { value: "tourney", label: "Tourney" },
                   ]}
-                >
-                  <Text
-                    style={[
-                      styles.choicePillText,
-                      hostMode === m && styles.choicePillTextActive,
-                    ]}
-                  >
-                    {m === "game" ? "Casual Game" : "🏆 Tourney"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                  value={hostMode}
+                  onChange={setHostMode}
+                />
+              </View>
 
-            <Text style={styles.fieldLabel}>VISIBILITY</Text>
-            <View style={styles.pillRow}>
-              {(["public", "campus"] as TableVisibility[]).map((v) => (
-                <Pressable
-                  key={v}
-                  onPress={() => setHostVisibility(v)}
-                  style={[
-                    styles.choicePill,
-                    hostVisibility === v && styles.choicePillActive,
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>VISIBILITY</Text>
+                <SegmentedControl
+                  options={[
+                    { value: "public", label: "Public" },
+                    { value: "campus", label: "Campus Only" },
                   ]}
-                >
-                  <Text
-                    style={[
-                      styles.choicePillText,
-                      hostVisibility === v && styles.choicePillTextActive,
-                    ]}
-                  >
-                    {v === "public" ? "Public" : "Campus Only"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                  value={hostVisibility}
+                  onChange={setHostVisibility}
+                />
+              </View>
 
-            <Text style={styles.fieldLabel}>LOCATION</Text>
-            <TextInput
-              value={hostLocation}
-              onChangeText={setHostLocation}
-              placeholder="e.g. De Neve Lounge"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.input}
-            />
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>LOCATION</Text>
+                <TextInput
+                  value={hostLocation}
+                  onChangeText={setHostLocation}
+                  placeholder="e.g. De Neve Lounge"
+                  placeholderTextColor={COLORS.labelTertiary}
+                  style={styles.input}
+                />
+              </View>
 
-            <Pressable onPress={handleStartHost} style={styles.revealCta}>
-              <Ionicons name="videocam" size={19} color="#042319" />
-              <Text style={styles.revealCtaText}>Start Table Cam</Text>
-            </Pressable>
+              <Pressable
+                onPress={handleStartHost}
+                style={({ pressed }) => [
+                  styles.primaryCta,
+                  { marginTop: 6 },
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Ionicons name="videocam" size={19} color="#FFFFFF" />
+                <Text style={styles.primaryCtaText}>Start Table Cam</Text>
+              </Pressable>
+            </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* Join by Code Sheet */}
+      {/* Join by Code — iOS Sheet */}
       <Modal
         visible={joinOpen}
         transparent
@@ -830,49 +1003,68 @@ export function PlayScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Join a Table</Text>
+            <View style={styles.grabberWrap}>
+              <View style={styles.grabber} />
+            </View>
+            <View style={styles.sheetNavBar}>
               <Pressable
                 onPress={() => setJoinOpen(false)}
-                style={styles.iconBtn}
+                style={styles.sheetNavBtn}
               >
-                <Ionicons name="close" size={18} color={COLORS.text} />
+                <Text style={styles.sheetCancelText}>Cancel</Text>
               </Pressable>
+              <Text style={styles.sheetNavTitle}>Join a Table</Text>
+              <View style={{ minWidth: 64 }} />
             </View>
 
-            <Text style={styles.fieldLabel}>6-CHARACTER TABLE CODE</Text>
-            <TextInput
-              value={codeInput}
-              onChangeText={(t) => {
-                setCodeInput(t.toUpperCase());
-                setJoinError(null);
-              }}
-              placeholder="UCL-482"
-              placeholderTextColor={COLORS.textMuted}
-              autoCapitalize="characters"
-              style={styles.codeInput}
-              maxLength={7}
-            />
+            <View style={styles.sheetBody}>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>6-CHARACTER TABLE CODE</Text>
+                <TextInput
+                  value={codeInput}
+                  onChangeText={(t) => {
+                    setCodeInput(t.toUpperCase());
+                    setJoinError(null);
+                  }}
+                  placeholder="UCL-482"
+                  placeholderTextColor={COLORS.labelTertiary}
+                  autoCapitalize="characters"
+                  style={styles.codeInput}
+                  maxLength={7}
+                />
+              </View>
 
-            {joinError ? (
-              <Text style={styles.errorText}>{joinError}</Text>
-            ) : null}
+              {joinError ? (
+                <Text style={styles.errorText}>{joinError}</Text>
+              ) : null}
 
-            <Pressable
-              onPress={() => handleJoinSubmit()}
-              style={styles.revealCta}
-            >
-              <Text style={styles.revealCtaText}>Join Seat</Text>
-            </Pressable>
+              <Pressable
+                onPress={() => handleJoinSubmit()}
+                style={({ pressed }) => [
+                  styles.primaryCta,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.primaryCtaText}>Join Seat</Text>
+              </Pressable>
 
-            <Pressable
-              onPress={() => handleJoinSubmit("UCL482")}
-              style={styles.demoCodePill}
-            >
-              <Text style={styles.demoCodeText}>
-                Quick test: Join demo table UCL-482 →
-              </Text>
-            </Pressable>
+              <Pressable
+                onPress={() => handleJoinSubmit("UCL482")}
+                style={({ pressed }) => [
+                  styles.tintedBtn,
+                  pressed && { opacity: 0.75 },
+                ]}
+              >
+                <Text style={styles.tintedBtnText}>
+                  Quick Test: Join Demo Table UCL-482
+                </Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={COLORS.systemBlue}
+                />
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -885,236 +1077,246 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
+  largeTitleTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: SPACING.page,
+    minHeight: SPACING.minTouch,
+  },
+  topIconBtn: {
+    minWidth: SPACING.minTouch,
+    minHeight: SPACING.minTouch,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
   landingPad: {
-    padding: 20,
-    paddingTop: 28,
-    gap: 18,
+    paddingHorizontal: SPACING.page,
+    paddingBottom: 32,
+    gap: SPACING.section,
   },
-  scrollPad: {
-    padding: 18,
-    paddingBottom: 110,
-    gap: 16,
+  largeTitleHeader: {
+    gap: 4,
   },
-  landingHeader: {
+  largeTitle: {
+    ...TYPE.largeTitle,
+  },
+  largeTitleSub: {
+    ...TYPE.subheadline,
+  },
+  sectionBlock: {
     gap: 8,
-    marginBottom: 8,
   },
-  landingIdentity: {
+  sectionHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
   },
-  brandTitle: {
-    color: COLORS.text,
-    fontSize: 32,
-    fontWeight: "900",
-    letterSpacing: -0.5,
+  sectionHeader: {
+    ...TYPE.sectionHeader,
+    paddingHorizontal: 14,
   },
-  brandSub: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  heroCardPrimary: {
+  inlineActionBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    backgroundColor: COLORS.emerald,
-    borderRadius: 24,
-    padding: 22,
+    gap: 4,
+    minHeight: 32,
   },
-  heroIconPrimary: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
-    backgroundColor: "rgba(4, 35, 25, 0.14)",
-    alignItems: "center",
-    justifyContent: "center",
+  inlineActionText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 14,
+    fontWeight: "500",
   },
-  heroTitlePrimary: {
-    color: "#042319",
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  heroSubPrimary: {
-    color: "#064E3B",
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-  heroCardSecondary: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
+  groupedCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    padding: 22,
+    borderRadius: SPACING.cardRadius,
+    overflow: "hidden",
   },
-  heroIconSecondary: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
-    backgroundColor: COLORS.emeraldSoft,
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    minHeight: 72,
+  },
+  rowPressed: {
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  actionIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  heroTitleSecondary: {
-    color: COLORS.text,
-    fontSize: 20,
-    fontWeight: "900",
+  actionTitle: {
+    ...TYPE.headline,
   },
-  heroSubSecondary: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
+  actionSub: {
+    ...TYPE.footnote,
   },
-  quickResumeCard: {
+  actionDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 70,
+  },
+  insetDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 16,
+  },
+  demoRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 16,
-    marginTop: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    minHeight: 68,
   },
-  quickEyebrow: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 1.1,
-  },
-  quickTitle: {
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  quickMeta: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-  },
-  quickOpenBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
+  openCamBtn: {
+    backgroundColor: COLORS.systemBlueTint,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  quickOpenText: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  playChipsFooter: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: 12,
-  },
-  camTopBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.surfaceElevated,
+    minHeight: SPACING.minTouch,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  camTitle: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: "900",
-  },
-  camSubRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 2,
-  },
-  modePill: {
-    backgroundColor: COLORS.emeraldSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  modePillTourney: {
-    backgroundColor: COLORS.goldSoft,
-  },
-  modePillText: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 0.7,
-  },
-  camHandLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
+  openCamText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 15,
     fontWeight: "600",
   },
-  qrBtn: {
+  playChipsFooter: {
+    ...TYPE.caption1,
+    color: COLORS.labelTertiary,
+    textAlign: "center",
+    marginTop: 4,
+  },
+
+  // Native iOS Navigation Bar (Host / Player modes)
+  navBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.emerald,
+    justifyContent: "space-between",
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
+    minHeight: 52,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
+    gap: 8,
   },
-  qrBtnText: {
-    color: "#042319",
-    fontSize: 12,
-    fontWeight: "900",
-    letterSpacing: 0.5,
+  backBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: SPACING.minTouch,
+    paddingRight: 6,
   },
+  backBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 17,
+    fontWeight: "400",
+  },
+  navCenter: {
+    flex: 1,
+    alignItems: "center",
+  },
+  navTitle: {
+    ...TYPE.headline,
+  },
+  navSubtitle: {
+    ...TYPE.caption1,
+    fontVariant: ["tabular-nums"],
+  },
+  qrPillBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.systemBlueTint,
+    paddingHorizontal: 10,
+    minHeight: 34,
+    borderRadius: 8,
+  },
+  qrPillText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 13,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+
+  scrollPad: {
+    padding: SPACING.page,
+    paddingBottom: 28,
+    gap: 18,
+  },
+
+  // Tourney Blind Bar
   blindBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: COLORS.goldSoft,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.35)",
+    backgroundColor: COLORS.surface,
+    borderRadius: SPACING.cardRadius,
     paddingHorizontal: 14,
     paddingVertical: 10,
+    gap: 10,
   },
-  blindLevel: {
-    color: COLORS.gold,
-    fontSize: 13,
-    fontWeight: "900",
+  blindHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  tourneyBadge: {
+    backgroundColor: COLORS.systemIndigoTint,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 5,
+  },
+  tourneyBadgeText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemIndigo,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  blindStakes: {
+    ...TYPE.footnote,
+    color: COLORS.label,
+    fontWeight: "500",
+    fontVariant: ["tabular-nums"],
   },
   blindControls: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   blindClock: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
+    fontSize: 18,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
+    marginRight: 4,
   },
   blindMiniBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
+    width: 36,
+    height: 36,
+    borderRadius: 9,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: "center",
     justifyContent: "center",
   },
+
+  // Table Cam Viewfinder
   viewfinder: {
-    backgroundColor: "#0D1821",
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderBright,
-    padding: 18,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 16,
     gap: 18,
   },
   viewfinderTop: {
@@ -1126,7 +1328,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
@@ -1135,170 +1337,163 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: COLORS.emerald,
   },
   recPillText: {
-    color: COLORS.text,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
     fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.6,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+    fontVariant: ["tabular-nums"],
   },
   viewfinderCenter: {
     alignItems: "center",
-    paddingVertical: 22,
+    paddingVertical: 14,
     gap: 8,
   },
+  camIconCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
   viewfinderHeadline: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: "900",
+    ...TYPE.title3,
+    textAlign: "center",
   },
   viewfinderSub: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
+    ...TYPE.footnote,
     textAlign: "center",
-    maxWidth: 280,
-    lineHeight: 18,
+    maxWidth: 270,
   },
   viewfinderActions: {
     flexDirection: "row",
     gap: 10,
   },
   recordBtn: {
-    flex: 1,
+    flex: 1.5,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemRed,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    backgroundColor: COLORS.crimson,
-    borderRadius: 16,
-    paddingVertical: 14,
+    gap: 7,
   },
   recordBtnActive: {
-    backgroundColor: "#991B1B",
+    backgroundColor: COLORS.systemRed,
   },
   recordBtnText: {
+    fontFamily: FONT_FAMILY,
     color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "900",
+    fontSize: 16,
+    fontWeight: "600",
   },
   uploadBtn: {
+    flex: 1,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.surfaceElevated,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
   },
   uploadBtnText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
+    fontSize: 16,
+    fontWeight: "600",
   },
-  sectionHeader: {
+
+  // Seated Players
+  seatRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 4,
-  },
-  sectionTitle: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.1,
-  },
-  addFriendBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: COLORS.emeraldSoft,
-  },
-  addFriendText: {
-    color: COLORS.emerald,
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  seatsList: {
-    gap: 8,
-  },
-  seatCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 12,
+    minHeight: SPACING.minTouch,
+    gap: 10,
   },
   seatLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    flex: 1,
   },
   seatName: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  seatRight: {
-    flexDirection: "row",
-    alignItems: "center",
+    ...TYPE.body,
+    fontWeight: "500",
   },
   lockedPill: {
-    backgroundColor: COLORS.emeraldSoft,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.systemGreenTint,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   lockedText: {
-    color: COLORS.emerald,
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  waitingText: {
-    color: COLORS.textMuted,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemGreen,
     fontSize: 12,
     fontWeight: "600",
   },
-  bottomBar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: 16,
-    backgroundColor: "rgba(10, 15, 20, 0.94)",
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+  waitingText: {
+    ...TYPE.footnote,
   },
-  revealCta: {
-    backgroundColor: COLORS.emerald,
-    borderRadius: 16,
-    paddingVertical: 15,
+
+  // Sticky Bottom CTA
+  bottomBar: {
+    paddingHorizontal: SPACING.page,
+    paddingVertical: 12,
+    backgroundColor: COLORS.bg,
+    borderTopWidth: SPACING.hairline,
+    borderTopColor: COLORS.separator,
+  },
+  primaryCta: {
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlue,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    paddingHorizontal: 16,
   },
-  revealCtaText: {
-    color: "#042319",
+  primaryCtaText: {
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  tintedBtn: {
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlueTint,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 16,
+  },
+  tintedBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "600",
   },
+
+  // Player Seat Mode
   privateCardBox: {
     backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 18,
+    borderRadius: 16,
+    padding: 16,
     gap: 16,
   },
   privateHeader: {
@@ -1308,186 +1503,151 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   privateTitle: {
-    color: COLORS.text,
-    fontSize: 20,
-    fontWeight: "900",
+    ...TYPE.title3,
   },
   privateSub: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
+    ...TYPE.footnote,
   },
   hideToggleBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  hideToggleText: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  hiddenPreview: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: 5,
+    backgroundColor: COLORS.systemBlueTint,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    borderRadius: 9,
+  },
+  hideToggleText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  hiddenPreview: {
+    alignItems: "center",
+    paddingVertical: 22,
+    gap: 14,
+  },
+  hiddenCardsRow: {
+    flexDirection: "row",
     gap: 12,
-    paddingVertical: 28,
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 18,
-    flexWrap: "wrap",
   },
   hiddenHint: {
-    width: "100%",
-    textAlign: "center",
-    color: COLORS.textMuted,
-    fontSize: 12,
-    marginTop: 6,
+    ...TYPE.footnote,
   },
   lastRevealBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    backgroundColor: COLORS.felt,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.emerald,
-    padding: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: SPACING.cardRadius,
+    padding: 14,
+    minHeight: 64,
+  },
+  revealIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: COLORS.systemYellowTint,
+    alignItems: "center",
+    justifyContent: "center",
   },
   lastRevealEyebrow: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 1,
+    ...TYPE.caption2,
+    color: COLORS.systemYellow,
+    letterSpacing: 0.4,
   },
   lastRevealHeadline: {
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "800",
+    ...TYPE.subheadline,
+    color: COLORS.label,
+    fontWeight: "600",
   },
+
+  // iOS Modal Sheets
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(5, 8, 12, 0.86)",
+    backgroundColor: COLORS.sheetBackdrop,
     justifyContent: "flex-end",
   },
   modalSheet: {
+    maxHeight: "92%",
     backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 22,
-    paddingBottom: 32,
-    gap: 14,
+    borderTopLeftRadius: SPACING.sheetRadius,
+    borderTopRightRadius: SPACING.sheetRadius,
+    paddingBottom: 24,
   },
-  modalHeader: {
+  grabberWrap: {
+    alignItems: "center",
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  grabber: {
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.grabber,
+  },
+  sheetNavBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: SPACING.page,
+    minHeight: SPACING.minTouch,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
   },
-  modalTitle: {
-    color: COLORS.text,
-    fontSize: 20,
-    fontWeight: "900",
+  sheetNavBtn: {
+    minWidth: 64,
+    minHeight: SPACING.minTouch,
+    justifyContent: "center",
+  },
+  sheetCancelText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 17,
+    fontWeight: "400",
+  },
+  sheetNavTitle: {
+    ...TYPE.headline,
+  },
+  sheetBody: {
+    paddingHorizontal: SPACING.sheet,
+    paddingTop: 18,
+    paddingBottom: 12,
+    gap: 16,
+  },
+  fieldGroup: {
+    gap: 6,
   },
   fieldLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.1,
-    marginBottom: -6,
+    ...TYPE.sectionHeader,
+    paddingHorizontal: 4,
   },
   input: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    borderRadius: 14,
+    fontFamily: FONT_FAMILY,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    color: COLORS.text,
-    fontSize: 15,
-    fontWeight: "700",
+    minHeight: SPACING.minTouch,
+    color: COLORS.label,
+    fontSize: 17,
   },
   codeInput: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1.5,
-    borderColor: COLORS.emerald,
-    borderRadius: 16,
+    fontFamily: FONT_FAMILY,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 12,
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    color: COLORS.text,
-    fontSize: 26,
-    fontWeight: "900",
+    minHeight: 58,
+    color: COLORS.systemBlue,
+    fontSize: 28,
+    fontWeight: "700",
     letterSpacing: 4,
     textAlign: "center",
-  },
-  pillRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  choicePill: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
-    alignItems: "center",
-  },
-  choicePillActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldSoft,
-  },
-  choicePillText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  choicePillTextActive: {
-    color: COLORS.emerald,
+    fontVariant: ["tabular-nums"],
   },
   errorText: {
-    color: COLORS.crimson,
-    fontSize: 13,
-    fontWeight: "700",
+    ...TYPE.footnote,
+    color: COLORS.systemRed,
     textAlign: "center",
-  },
-  demoCodePill: {
-    alignItems: "center",
-    paddingVertical: 8,
-  },
-  demoCodeText: {
-    color: COLORS.sky,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  aiAutoBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: COLORS.skySoft,
-    borderWidth: 1,
-    borderColor: "rgba(56, 189, 248, 0.35)",
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  aiAutoBtnText: {
-    color: COLORS.sky,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  noteInput: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    color: COLORS.text,
-    fontSize: 14,
   },
 });

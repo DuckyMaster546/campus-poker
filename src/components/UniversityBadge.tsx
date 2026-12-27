@@ -1,6 +1,6 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { CAMPUS_META, type CampusId } from "../theme";
+import { CAMPUS_META, FONT_FAMILY, type CampusId } from "../theme";
 
 export function UniversityBadge({
   campus,
@@ -14,7 +14,7 @@ export function UniversityBadge({
     <View
       style={[
         styles.pill,
-        { backgroundColor: meta.badgeBg, borderColor: meta.accent },
+        { backgroundColor: meta.badgeBg },
         size === "xs" && styles.pillXs,
         size === "md" && styles.pillMd,
       ]}
@@ -35,29 +35,31 @@ export function UniversityBadge({
 
 const styles = StyleSheet.create({
   pill: {
-    borderRadius: 999,
-    borderWidth: 1,
+    borderRadius: 6,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     alignSelf: "flex-start",
   },
   pillXs: {
     paddingHorizontal: 6,
-    paddingVertical: 1,
+    paddingVertical: 2,
+    borderRadius: 5,
   },
   pillMd: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 10,
     paddingVertical: 4,
+    borderRadius: 7,
   },
   label: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.3,
+    fontFamily: FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.1,
   },
   labelXs: {
-    fontSize: 10,
+    fontSize: 11,
   },
   labelMd: {
-    fontSize: 12,
+    fontSize: 13,
   },
 });

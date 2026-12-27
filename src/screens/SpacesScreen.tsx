@@ -9,10 +9,19 @@ import {
 } from "react-native";
 import { BroadcastClipModal } from "../components/BroadcastClipModal";
 import { CardBadge } from "../components/CardBadge";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { UniversityBadge } from "../components/UniversityBadge";
 import { formatJoinCode } from "../lib/supabase";
 import { useAppState } from "../state/AppStateContext";
-import { CAMPUS_IDS, CAMPUS_META, COLORS, type CampusId } from "../theme";
+import {
+  CAMPUS_IDS,
+  CAMPUS_META,
+  COLORS,
+  FONT_FAMILY,
+  SPACING,
+  TYPE,
+  type CampusId,
+} from "../theme";
 import type { LoggedHand } from "../types";
 
 export function SpacesScreen({
@@ -55,42 +64,17 @@ export function SpacesScreen({
 
   return (
     <View style={styles.screen}>
-      {/* Clean 2-Pill Segmented Switcher */}
-      <View style={styles.topSwitchWrap}>
-        <View style={styles.segmentTrack}>
-          <Pressable
-            onPress={() => setTab("university")}
-            style={[
-              styles.segmentPill,
-              tab === "university" && styles.segmentPillActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentText,
-                tab === "university" && styles.segmentTextActive,
-              ]}
-            >
-              University
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setTab("public")}
-            style={[
-              styles.segmentPill,
-              tab === "public" && styles.segmentPillActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.segmentText,
-                tab === "public" && styles.segmentTextActive,
-              ]}
-            >
-              Public Games
-            </Text>
-          </Pressable>
-        </View>
+      {/* iOS Large Title + Segmented Control Header */}
+      <View style={styles.headerWrap}>
+        <Text style={styles.largeTitle}>Spaces</Text>
+        <SegmentedControl
+          options={[
+            { value: "university", label: "University" },
+            { value: "public", label: "Public Games" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
       </View>
 
       {tab === "university" ? (
@@ -98,7 +82,7 @@ export function SpacesScreen({
           contentContainerStyle={styles.scrollPad}
           showsVerticalScrollIndicator={false}
         >
-          {/* Horizontal Campus Pills */}
+          {/* Horizontal Campus Filter Pills */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -111,18 +95,26 @@ export function SpacesScreen({
                 <Pressable
                   key={id}
                   onPress={() => setSelectedCampus(id)}
-                  style={[
-                    styles.campusPill,
-                    active && {
-                      borderColor: meta.accent,
-                      backgroundColor: meta.badgeBg,
-                    },
+                  style={({ pressed }) => [
+                    styles.filterPill,
+                    active && { backgroundColor: meta.badgeBg },
+                    pressed && { opacity: 0.75 },
                   ]}
                 >
+                  <View
+                    style={[
+                      styles.campusDot,
+                      {
+                        backgroundColor: active
+                          ? meta.accent
+                          : COLORS.labelTertiary,
+                      },
+                    ]}
+                  />
                   <Text
                     style={[
-                      styles.campusPillText,
-                      active && { color: meta.accent },
+                      styles.filterPillText,
+                      active && { color: meta.accent, fontWeight: "600" },
                     ]}
                   >
                     {meta.name}
@@ -134,15 +126,21 @@ export function SpacesScreen({
 
           {campusHands.length === 0 ? (
             <View style={styles.emptyCard}>
+              <Ionicons
+                name="videocam-outline"
+                size={28}
+                color={COLORS.labelSecondary}
+              />
               <Text style={styles.emptyTitle}>No logged hands yet</Text>
               <Text style={styles.emptySub}>
                 Host a Table Cam to log the first{" "}
-                {CAMPUS_META[selectedCampus].name} reveal!
+                {CAMPUS_META[selectedCampus].name} reveal.
               </Text>
             </View>
           ) : (
             campusHands.map((hand) => (
               <View key={hand.id} style={styles.handCard}>
+                {/* Card Header */}
                 <View style={styles.handHeader}>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={styles.handTableTitle}>{hand.tableTitle}</Text>
@@ -159,7 +157,9 @@ export function SpacesScreen({
                     <Text
                       style={[
                         styles.modeTagText,
-                        hand.tableMode === "tourney" && { color: COLORS.gold },
+                        hand.tableMode === "tourney" && {
+                          color: COLORS.systemIndigo,
+                        },
                       ]}
                     >
                       {hand.tableMode === "tourney" ? "TOURNEY" : "GAME"}
@@ -169,78 +169,130 @@ export function SpacesScreen({
 
                 {/* Winner Strip */}
                 <View style={styles.winnerStrip}>
-                  <Text style={styles.winnerLine}>
-                    👑 {hand.winnerName} won ·{" "}
-                    <Text style={{ color: COLORS.emerald }}>
-                      {hand.winnerHandRank}
+                  <View style={styles.winnerLeft}>
+                    <Ionicons
+                      name="trophy"
+                      size={15}
+                      color={COLORS.systemYellow}
+                    />
+                    <Text style={styles.winnerLine} numberOfLines={1}>
+                      {hand.winnerName} ·{" "}
+                      <Text style={{ color: COLORS.systemGreen }}>
+                        {hand.winnerHandRank}
+                      </Text>
                     </Text>
-                  </Text>
+                  </View>
                   <UniversityBadge campus={hand.winnerUniversity} size="xs" />
                 </View>
 
-                {/* Revealed Hole Cards */}
-                <View style={styles.revealedPlayers}>
+                {/* Revealed Hole Cards — Inset List */}
+                <View style={styles.revealedGroup}>
                   {hand.players.map((p, i) => (
-                    <View key={`${p.name}-${i}`} style={styles.revealedRow}>
-                      <View style={styles.revealedLeft}>
-                        <Text
-                          style={[
-                            styles.revealedName,
-                            p.isWinner && { color: COLORS.emerald },
-                          ]}
-                        >
-                          {p.name}
-                        </Text>
-                        <UniversityBadge campus={p.university} size="xs" />
+                    <React.Fragment key={`${p.name}-${i}`}>
+                      {i > 0 ? <View style={styles.insetDivider} /> : null}
+                      <View style={styles.revealedRow}>
+                        <View style={styles.revealedLeft}>
+                          <Text
+                            style={[
+                              styles.revealedName,
+                              p.isWinner && { color: COLORS.systemGreen },
+                            ]}
+                          >
+                            {p.name}
+                          </Text>
+                          <UniversityBadge campus={p.university} size="xs" />
+                        </View>
+                        <View style={styles.revealedCards}>
+                          {p.cards.map((c, ci) => (
+                            <CardBadge key={ci} card={c} size="sm" />
+                          ))}
+                        </View>
                       </View>
-                      <View style={styles.revealedCards}>
-                        {p.cards.map((c, ci) => (
-                          <CardBadge key={ci} card={c} size="sm" />
-                        ))}
-                      </View>
-                    </View>
+                    </React.Fragment>
                   ))}
                 </View>
 
                 <Text style={styles.handSummary}>{hand.aiSummary}</Text>
 
-                {/* Reactions + Watch Clip */}
+                {/* Footer: Vector Reactions + Watch / Share */}
                 <View style={styles.handFooter}>
                   <View style={styles.reactRow}>
                     <Pressable
                       onPress={() => toggleHandReaction(hand.id, "fire")}
-                      style={[
+                      accessibilityLabel="Fire reaction"
+                      style={({ pressed }) => [
                         styles.reactBtn,
-                        hand.userReactions.fire && styles.reactBtnActive,
+                        hand.userReactions.fire && styles.reactBtnFireActive,
+                        pressed && { opacity: 0.7 },
                       ]}
                     >
-                      <Text style={styles.reactText}>
-                        🔥 {hand.reactions.fire}
+                      <Ionicons
+                        name={hand.userReactions.fire ? "flame" : "flame-outline"}
+                        size={16}
+                        color={
+                          hand.userReactions.fire
+                            ? COLORS.systemOrange
+                            : COLORS.labelSecondary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.reactCount,
+                          hand.userReactions.fire && {
+                            color: COLORS.systemOrange,
+                          },
+                        ]}
+                      >
+                        {hand.reactions.fire}
                       </Text>
                     </Pressable>
+
                     <Pressable
                       onPress={() => toggleHandReaction(hand.id, "skull")}
-                      style={[
+                      accessibilityLabel="Wild beat reaction"
+                      style={({ pressed }) => [
                         styles.reactBtn,
-                        hand.userReactions.skull && styles.reactBtnActive,
+                        hand.userReactions.skull && styles.reactBtnSkullActive,
+                        pressed && { opacity: 0.7 },
                       ]}
                     >
-                      <Text style={styles.reactText}>
-                        💀 {hand.reactions.skull}
+                      <Ionicons
+                        name={
+                          hand.userReactions.skull ? "skull" : "skull-outline"
+                        }
+                        size={16}
+                        color={
+                          hand.userReactions.skull
+                            ? COLORS.systemRed
+                            : COLORS.labelSecondary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.reactCount,
+                          hand.userReactions.skull && {
+                            color: COLORS.systemRed,
+                          },
+                        ]}
+                      >
+                        {hand.reactions.skull}
                       </Text>
                     </Pressable>
                   </View>
 
                   <Pressable
                     onPress={() => setActiveClip(hand)}
-                    style={styles.watchBtn}
+                    style={({ pressed }) => [
+                      styles.watchBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
                   >
                     <Ionicons
-                      name="play-outline"
-                      size={15}
-                      color={COLORS.emerald}
+                      name="play"
+                      size={14}
+                      color={COLORS.systemBlue}
                     />
-                    <Text style={styles.watchBtnText}>Watch / Share</Text>
+                    <Text style={styles.watchBtnText}>Watch Clip</Text>
                   </Pressable>
                 </View>
               </View>
@@ -252,37 +304,16 @@ export function SpacesScreen({
           contentContainerStyle={styles.scrollPad}
           showsVerticalScrollIndicator={false}
         >
-          {/* Filter Pills: All / Games / Tourneys */}
-          <View style={styles.pillsRow}>
-            {(
-              [
-                { id: "all", label: "All" },
-                { id: "game", label: "Games" },
-                { id: "tourney", label: "Tourneys" },
-              ] as const
-            ).map((f) => {
-              const active = publicFilter === f.id;
-              return (
-                <Pressable
-                  key={f.id}
-                  onPress={() => setPublicFilter(f.id)}
-                  style={[
-                    styles.campusPill,
-                    active && styles.filterPillActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.campusPillText,
-                      active && { color: COLORS.emerald },
-                    ]}
-                  >
-                    {f.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {/* Filter Segmented Control: All / Games / Tourneys */}
+          <SegmentedControl
+            options={[
+              { value: "all", label: "All" },
+              { value: "game", label: "Games" },
+              { value: "tourney", label: "Tourneys" },
+            ]}
+            value={publicFilter}
+            onChange={setPublicFilter}
+          />
 
           {filteredPublicGames.map((game) => {
             const seatsOpen = Math.max(0, game.maxSeats - game.rsvps.length);
@@ -292,52 +323,65 @@ export function SpacesScreen({
             );
             return (
               <View key={game.id} style={styles.publicCard}>
-                <View style={styles.handHeader}>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <View style={styles.publicBadgeRow}>
-                      <View
-                        style={[
-                          styles.modeTag,
-                          game.mode === "tourney" && styles.modeTagTourney,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.modeTagText,
-                            game.mode === "tourney" && { color: COLORS.gold },
-                          ]}
-                        >
-                          {game.mode === "tourney" ? "TOURNEY" : "GAME"}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          styles.startsText,
-                          game.liveJoinCode && { color: COLORS.emerald },
-                        ]}
-                      >
-                        {game.startsAt}
-                      </Text>
-                    </View>
-                    <Text style={styles.handTableTitle}>{game.title}</Text>
+                <View style={styles.publicTopRow}>
+                  <View
+                    style={[
+                      styles.modeTag,
+                      game.mode === "tourney" && styles.modeTagTourney,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.modeTagText,
+                        game.mode === "tourney" && {
+                          color: COLORS.systemIndigo,
+                        },
+                      ]}
+                    >
+                      {game.mode === "tourney" ? "TOURNEY" : "GAME"}
+                    </Text>
                   </View>
+                  <Text
+                    style={[
+                      styles.startsText,
+                      game.liveJoinCode && { color: COLORS.systemGreen },
+                    ]}
+                  >
+                    {game.startsAt}
+                  </Text>
                 </View>
+
+                <Text style={styles.handTableTitle}>{game.title}</Text>
 
                 <View style={styles.hostLine}>
                   <Text style={styles.hostMeta}>Hosted by {game.hostName}</Text>
                   <UniversityBadge campus={game.hostUniversity} size="xs" />
                 </View>
 
-                <Text style={styles.handMeta}>
-                  📍 {game.location} · {seatsOpen} of {game.maxSeats} seats open
-                </Text>
+                <View style={styles.metaLine}>
+                  <Ionicons
+                    name="location-outline"
+                    size={15}
+                    color={COLORS.labelSecondary}
+                  />
+                  <Text style={styles.handMeta}>
+                    {game.location} · {seatsOpen} of {game.maxSeats} seats open
+                  </Text>
+                </View>
 
                 {game.liveJoinCode ? (
                   <Pressable
                     onPress={() => handleJoinPublic(game.liveJoinCode!)}
-                    style={styles.joinLiveBtn}
+                    style={({ pressed }) => [
+                      styles.joinLiveBtn,
+                      pressed && { opacity: 0.85 },
+                    ]}
                   >
-                    <Ionicons name="qr-code" size={16} color="#042319" />
+                    <Ionicons
+                      name="qr-code-outline"
+                      size={17}
+                      color="#FFFFFF"
+                    />
                     <Text style={styles.joinLiveText}>
                       Join Table ({formatJoinCode(game.liveJoinCode)})
                     </Text>
@@ -345,18 +389,30 @@ export function SpacesScreen({
                 ) : (
                   <Pressable
                     onPress={() => togglePublicGameRsvp(game.id)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.rsvpBtn,
                       hasRsvped && styles.rsvpBtnActive,
+                      pressed && { opacity: 0.75 },
                     ]}
                   >
+                    <Ionicons
+                      name={
+                        hasRsvped
+                          ? "checkmark-circle"
+                          : "add-circle-outline"
+                      }
+                      size={18}
+                      color={
+                        hasRsvped ? COLORS.systemGreen : COLORS.systemBlue
+                      }
+                    />
                     <Text
                       style={[
                         styles.rsvpText,
-                        hasRsvped && { color: COLORS.emerald },
+                        hasRsvped && { color: COLORS.systemGreen },
                       ]}
                     >
-                      {hasRsvped ? "✓ RSVP'd" : "RSVP for Seat"}
+                      {hasRsvped ? "RSVP'd" : "RSVP for Seat"}
                     </Text>
                   </Pressable>
                 )}
@@ -380,88 +436,64 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.bg,
   },
-  topSwitchWrap: {
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 10,
+  headerWrap: {
+    paddingHorizontal: SPACING.page,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 12,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
   },
-  segmentTrack: {
-    flexDirection: "row",
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 4,
-  },
-  segmentPill: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  segmentPillActive: {
-    backgroundColor: COLORS.emerald,
-  },
-  segmentText: {
-    color: COLORS.textSecondary,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  segmentTextActive: {
-    color: "#042319",
-    fontWeight: "900",
+  largeTitle: {
+    ...TYPE.largeTitle,
   },
   scrollPad: {
-    paddingHorizontal: 18,
+    padding: SPACING.page,
     paddingBottom: 32,
     gap: 14,
   },
   pillsRow: {
     flexDirection: "row",
     gap: 8,
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
-  campusPill: {
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  filterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    minHeight: SPACING.minTouch,
+    borderRadius: 999,
   },
-  filterPillActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldSoft,
+  campusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  campusPillText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: "800",
+  filterPillText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
+    fontSize: 15,
+    fontWeight: "500",
   },
   emptyCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderRadius: SPACING.cardRadius,
     padding: 28,
     alignItems: "center",
-    gap: 6,
+    gap: 8,
   },
   emptyTitle: {
-    color: COLORS.text,
-    fontSize: 17,
-    fontWeight: "800",
+    ...TYPE.headline,
   },
   emptySub: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
+    ...TYPE.footnote,
     textAlign: "center",
   },
   handCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderRadius: SPACING.cardRadius,
     padding: 16,
     gap: 12,
   },
@@ -469,135 +501,156 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: 8,
+    gap: 10,
   },
   handTableTitle: {
-    color: COLORS.text,
-    fontSize: 17,
-    fontWeight: "900",
+    ...TYPE.headline,
   },
   handMeta: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
+    ...TYPE.footnote,
+    fontVariant: ["tabular-nums"],
   },
   modeTag: {
-    backgroundColor: COLORS.emeraldSoft,
+    backgroundColor: COLORS.systemBlueTint,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: 6,
   },
   modeTagTourney: {
-    backgroundColor: COLORS.goldSoft,
+    backgroundColor: COLORS.systemIndigoTint,
   },
   modeTagText: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 0.7,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   winnerStrip: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: COLORS.felt,
-    borderRadius: 12,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
+    gap: 8,
+  },
+  winnerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    flex: 1,
   },
   winnerLine: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    ...TYPE.subheadline,
+    color: COLORS.label,
+    fontWeight: "600",
+    flex: 1,
   },
-  revealedPlayers: {
-    gap: 7,
+  revealedGroup: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  insetDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 12,
   },
   revealedRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 12,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 8,
+    gap: 8,
   },
   revealedLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
+    flex: 1,
   },
   revealedName: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "800",
+    ...TYPE.subheadline,
+    color: COLORS.label,
+    fontWeight: "500",
   },
   revealedCards: {
     flexDirection: "row",
-    gap: 5,
+    gap: 4,
   },
   handSummary: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+    ...TYPE.footnote,
+    color: COLORS.labelSecondary,
   },
   handFooter: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingTop: 2,
+    paddingTop: 6,
+    borderTopWidth: SPACING.hairline,
+    borderTopColor: COLORS.separator,
   },
   reactRow: {
     flexDirection: "row",
     gap: 8,
   },
   reactBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    minHeight: SPACING.minTouch,
+    borderRadius: 10,
   },
-  reactBtnActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldSoft,
+  reactBtnFireActive: {
+    backgroundColor: COLORS.systemOrangeTint,
   },
-  reactText: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "700",
+  reactBtnSkullActive: {
+    backgroundColor: COLORS.systemRedTint,
+  },
+  reactCount: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
+    fontSize: 14,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   watchBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: COLORS.emeraldSoft,
+    gap: 6,
+    backgroundColor: COLORS.systemBlueTint,
+    paddingHorizontal: 14,
+    minHeight: SPACING.minTouch,
+    borderRadius: 10,
   },
   watchBtnText: {
-    color: COLORS.emerald,
-    fontSize: 13,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 14,
+    fontWeight: "600",
   },
+
+  // Public Games
   publicCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 18,
+    borderRadius: SPACING.cardRadius,
+    padding: 16,
     gap: 10,
   },
-  publicBadgeRow: {
+  publicTopRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
   },
   startsText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "800",
+    ...TYPE.footnote,
+    fontWeight: "600",
   },
   hostLine: {
     flexDirection: "row",
@@ -605,41 +658,48 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   hostMeta: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: "700",
+    ...TYPE.footnote,
+    color: COLORS.label,
+  },
+  metaLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
   joinLiveBtn: {
     marginTop: 4,
-    backgroundColor: COLORS.emerald,
-    borderRadius: 14,
-    paddingVertical: 13,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlue,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 7,
   },
   joinLiveText: {
-    color: "#042319",
-    fontSize: 14,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   rsvpBtn: {
     marginTop: 4,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
-    borderRadius: 14,
-    paddingVertical: 13,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlueTint,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
   },
   rsvpBtnActive: {
-    borderColor: COLORS.emerald,
-    backgroundColor: COLORS.emeraldSoft,
+    backgroundColor: COLORS.systemGreenTint,
   },
   rsvpText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

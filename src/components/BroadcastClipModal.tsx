@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatCard } from "../lib/pokerEvaluator";
-import { CAMPUS_META, COLORS } from "../theme";
+import { CAMPUS_META, COLORS, FONT_FAMILY, SPACING, TYPE } from "../theme";
 import type { LoggedHand } from "../types";
 import { CardBadge } from "./CardBadge";
 import { UniversityBadge } from "./UniversityBadge";
@@ -35,11 +35,11 @@ export function BroadcastClipModal({
     const playerLines = hand.players
       .map(
         (p) =>
-          `${p.isWinner ? "👑 " : ""}${p.name} (${p.university.toUpperCase()}): ${p.cards.map(formatCard).join(" ")} — ${p.handRank}`,
+          `${p.isWinner ? "Winner: " : ""}${p.name} (${p.university.toUpperCase()}): ${p.cards.map(formatCard).join(" ")} — ${p.handRank}`,
       )
       .join("\n");
     await Share.share({
-      message: `🎬 ${hand.tableTitle} · Hand #${hand.handNumber}\nBoard: ${boardStr}\n${playerLines}\n\n${hand.aiSummary}\n#CampusPoker #${campus.name}`,
+      message: `${hand.tableTitle} · Hand #${hand.handNumber}\nBoard: ${boardStr}\n${playerLines}\n\n${hand.aiSummary}\n#CampusPoker #${campus.name}`,
     });
   };
 
@@ -51,126 +51,185 @@ export function BroadcastClipModal({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={styles.sheet}>
           {!screenshotMode ? (
-            <View style={styles.topControls}>
-              <Text style={styles.modalHeading}>Broadcast Clip</Text>
-              <Pressable onPress={onClose} style={styles.closeBtn}>
-                <Ionicons name="close" size={20} color={COLORS.text} />
+            <>
+              <View style={styles.grabberWrap}>
+                <View style={styles.grabber} />
+              </View>
+              <View style={styles.navBar}>
+                <View style={styles.navSide} />
+                <Text style={styles.navTitle}>Broadcast Clip</Text>
+                <View style={[styles.navSide, { alignItems: "flex-end" }]}>
+                  <Pressable onPress={onClose} style={styles.navBtn}>
+                    <Text style={styles.navDoneText}>Done</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </>
+          ) : (
+            <View style={styles.exitWrap}>
+              <Pressable
+                onPress={() => setScreenshotMode(false)}
+                style={styles.exitShotPill}
+              >
+                <Ionicons
+                  name="contract-outline"
+                  size={15}
+                  color={COLORS.label}
+                />
+                <Text style={styles.exitShotText}>
+                  Tap to exit Screenshot Mode
+                </Text>
               </Pressable>
             </View>
-          ) : (
-            <Pressable
-              onPress={() => setScreenshotMode(false)}
-              style={styles.exitShotPill}
-            >
-              <Text style={styles.exitShotText}>Tap to exit Screenshot Mode</Text>
-            </Pressable>
           )}
 
-          {/* 9:16 Hustler Casino Live-style Broadcast Card */}
-          <View style={styles.broadcastCard}>
-            <View style={styles.broadcastHeader}>
-              <View style={styles.liveTag}>
-                <View style={styles.liveDot} />
-                <Text style={styles.liveTagText}>
-                  {hand.tableMode === "tourney" ? "CAMPUS TOURNEY" : "TABLE CAM"}
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {/* 9:16 Broadcast Clip Card */}
+            <View style={styles.broadcastCard}>
+              <View style={styles.broadcastHeader}>
+                <View style={styles.liveTag}>
+                  <View
+                    style={[
+                      styles.liveDot,
+                      hand.tableMode === "tourney" && {
+                        backgroundColor: COLORS.systemIndigo,
+                      },
+                    ]}
+                  />
+                  <Text style={styles.liveTagText}>
+                    {hand.tableMode === "tourney"
+                      ? "CAMPUS TOURNEY"
+                      : "TABLE CAM"}
+                  </Text>
+                </View>
+                <UniversityBadge campus={hand.campus} size="sm" />
+              </View>
+
+              <View style={styles.tableBanner}>
+                <Text style={styles.tableTitle}>{hand.tableTitle}</Text>
+                <Text style={styles.tableMeta}>
+                  Hand #{hand.handNumber} · {hand.location}
                 </Text>
               </View>
-              <UniversityBadge campus={hand.campus} size="sm" />
-            </View>
 
-            <View style={styles.tableBanner}>
-              <Text style={styles.tableTitle}>{hand.tableTitle}</Text>
-              <Text style={styles.tableMeta}>
-                Hand #{hand.handNumber} · {hand.location}
-              </Text>
-            </View>
-
-            {/* Winner Hero */}
-            <View style={styles.winnerBox}>
-              <Text style={styles.winnerEyebrow}>HAND WINNER</Text>
-              <View style={styles.winnerRow}>
-                <Text style={styles.winnerName}>👑 {hand.winnerName}</Text>
-                <UniversityBadge campus={hand.winnerUniversity} size="sm" />
-              </View>
-              <Text style={styles.winnerRank}>{hand.winnerHandRank}</Text>
-            </View>
-
-            {/* 5-Card Board */}
-            <View style={styles.boardSection}>
-              <Text style={styles.sectionLabel}>BOARD</Text>
-              <View style={styles.boardRow}>
-                {hand.boardCards.map((card, i) => (
-                  <CardBadge key={i} card={card} size="md" />
-                ))}
-              </View>
-            </View>
-
-            {/* Revealed Hole Cards Overlay */}
-            <View style={styles.playersSection}>
-              <Text style={styles.sectionLabel}>REVEALED HOLE CARDS</Text>
-              {hand.players.map((p, idx) => (
-                <View
-                  key={`${p.name}-${idx}`}
-                  style={[styles.playerRow, p.isWinner && styles.playerRowWinner]}
-                >
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <View style={styles.playerNameRow}>
-                      <Text style={styles.playerName}>
-                        {p.isWinner ? "👑 " : ""}
-                        {p.name}
-                      </Text>
-                      <UniversityBadge campus={p.university} size="xs" />
-                    </View>
-                    <Text
-                      style={[
-                        styles.playerHandRank,
-                        p.isWinner && { color: COLORS.emerald },
-                      ]}
-                    >
-                      {p.detail || p.handRank}
-                    </Text>
-                  </View>
-                  <View style={styles.holeCardsRow}>
-                    {p.cards.map((c, ci) => (
-                      <CardBadge key={ci} card={c} size="sm" />
-                    ))}
-                  </View>
+              {/* Winner Hero */}
+              <View style={styles.winnerBox}>
+                <View style={styles.winnerEyebrowRow}>
+                  <Ionicons
+                    name="trophy"
+                    size={13}
+                    color={COLORS.systemYellow}
+                  />
+                  <Text style={styles.winnerEyebrow}>HAND WINNER</Text>
                 </View>
-              ))}
+                <View style={styles.winnerRow}>
+                  <Text style={styles.winnerName}>{hand.winnerName}</Text>
+                  <UniversityBadge campus={hand.winnerUniversity} size="sm" />
+                </View>
+                <Text style={styles.winnerRank}>{hand.winnerHandRank}</Text>
+              </View>
+
+              {/* 5-Card Board */}
+              <View style={styles.sectionBlock}>
+                <Text style={styles.sectionLabel}>BOARD</Text>
+                <View style={styles.boardRow}>
+                  {hand.boardCards.map((card, i) => (
+                    <CardBadge key={i} card={card} size="md" />
+                  ))}
+                </View>
+              </View>
+
+              {/* Revealed Hole Cards */}
+              <View style={styles.sectionBlock}>
+                <Text style={styles.sectionLabel}>REVEALED HOLE CARDS</Text>
+                <View style={styles.playersGroup}>
+                  {hand.players.map((p, idx) => (
+                    <React.Fragment key={`${p.name}-${idx}`}>
+                      {idx > 0 ? <View style={styles.rowDivider} /> : null}
+                      <View
+                        style={[
+                          styles.playerRow,
+                          p.isWinner && styles.playerRowWinner,
+                        ]}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <View style={styles.playerNameRow}>
+                            {p.isWinner ? (
+                              <Ionicons
+                                name="trophy"
+                                size={13}
+                                color={COLORS.systemYellow}
+                              />
+                            ) : null}
+                            <Text style={styles.playerName}>{p.name}</Text>
+                            <UniversityBadge campus={p.university} size="xs" />
+                          </View>
+                          <Text
+                            style={[
+                              styles.playerHandRank,
+                              p.isWinner && { color: COLORS.systemGreen },
+                            ]}
+                          >
+                            {p.detail || p.handRank}
+                          </Text>
+                        </View>
+                        <View style={styles.holeCardsRow}>
+                          {p.cards.map((c, ci) => (
+                            <CardBadge key={ci} card={c} size="sm" />
+                          ))}
+                        </View>
+                      </View>
+                    </React.Fragment>
+                  ))}
+                </View>
+              </View>
+
+              {/* AI Commentary */}
+              <View style={styles.summaryBox}>
+                <Text style={styles.summaryText}>"{hand.aiSummary}"</Text>
+              </View>
+
+              <View style={styles.watermarkRow}>
+                <Text style={styles.watermark}>CAMPUS POKER · PLAY CHIPS</Text>
+                <Text style={styles.watermark}>9:16 REELS READY</Text>
+              </View>
             </View>
 
-            {/* AI Commentary */}
-            <View style={styles.summaryBox}>
-              <Text style={styles.summaryText}>"{hand.aiSummary}"</Text>
-            </View>
-
-            <View style={styles.watermarkRow}>
-              <Text style={styles.watermark}>CAMPUS POKER · PLAY CHIPS</Text>
-              <Text style={styles.watermark}>9:16 REELS READY</Text>
-            </View>
-          </View>
-
-          {!screenshotMode ? (
-            <View style={styles.bottomActions}>
-              <Pressable
-                onPress={() => setScreenshotMode(true)}
-                style={styles.secondaryBtn}
-              >
-                <Ionicons name="camera-outline" size={18} color={COLORS.text} />
-                <Text style={styles.secondaryText}>Screenshot Mode</Text>
-              </Pressable>
-              <Pressable onPress={handleShare} style={styles.primaryBtn}>
-                <Ionicons name="share-social-outline" size={18} color="#042319" />
-                <Text style={styles.primaryText}>Share Clip</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </ScrollView>
+            {!screenshotMode ? (
+              <View style={styles.bottomActions}>
+                <Pressable
+                  onPress={() => setScreenshotMode(true)}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Ionicons
+                    name="expand-outline"
+                    size={18}
+                    color={COLORS.systemBlue}
+                  />
+                  <Text style={styles.secondaryText}>Screenshot</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleShare}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Ionicons name="share-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryText}>Share Clip</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -179,54 +238,82 @@ export function BroadcastClipModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "#05080C",
+    backgroundColor: COLORS.bg,
   },
-  scrollContent: {
-    padding: 18,
-    paddingTop: 48,
-    paddingBottom: 36,
+  sheet: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  grabberWrap: {
     alignItems: "center",
-    gap: 14,
+    paddingTop: 10,
+    paddingBottom: 4,
   },
-  topControls: {
-    width: "100%",
-    maxWidth: 400,
+  grabber: {
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.grabber,
+  },
+  navBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: SPACING.page,
+    minHeight: SPACING.minTouch,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
   },
-  modalHeading: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: "900",
+  navSide: {
+    minWidth: 64,
   },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.surfaceElevated,
-    alignItems: "center",
+  navTitle: {
+    ...TYPE.headline,
+  },
+  navBtn: {
+    minHeight: SPACING.minTouch,
     justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  navDoneText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  exitWrap: {
+    alignItems: "center",
+    paddingTop: 14,
+    paddingBottom: 6,
   },
   exitShotPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     backgroundColor: COLORS.surfaceElevated,
+    paddingHorizontal: 14,
+    minHeight: 36,
+    borderRadius: 999,
   },
   exitShotText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "700",
+    ...TYPE.footnote,
+    color: COLORS.label,
+    fontWeight: "500",
+  },
+  scrollContent: {
+    padding: SPACING.page,
+    paddingBottom: 32,
+    gap: 16,
+    alignItems: "center",
   },
   broadcastCard: {
     width: "100%",
     maxWidth: 400,
-    backgroundColor: "#0B161E",
-    borderRadius: 26,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderBright,
-    padding: 20,
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    borderWidth: SPACING.hairline,
+    borderColor: COLORS.separator,
+    padding: 18,
     gap: 16,
   },
   broadcastHeader: {
@@ -238,95 +325,100 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: COLORS.crimsonSoft,
+    backgroundColor: COLORS.surfaceElevated,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 999,
   },
   liveDot: {
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.crimson,
+    backgroundColor: COLORS.systemGreen,
   },
   liveTagText: {
-    color: "#FCA5A5",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
     fontSize: 11,
-    fontWeight: "900",
-    letterSpacing: 0.8,
+    fontWeight: "600",
+    letterSpacing: 0.5,
   },
   tableBanner: {
     gap: 2,
   },
   tableTitle: {
-    color: COLORS.text,
-    fontSize: 22,
-    fontWeight: "900",
+    ...TYPE.title2,
   },
   tableMeta: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
+    ...TYPE.footnote,
   },
   winnerBox: {
-    backgroundColor: COLORS.felt,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.emerald,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
     padding: 14,
     gap: 4,
   },
+  winnerEyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
   winnerEyebrow: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 1.2,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemYellow,
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.6,
   },
   winnerRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    marginTop: 2,
   },
   winnerName: {
-    color: COLORS.text,
-    fontSize: 20,
-    fontWeight: "900",
+    ...TYPE.title2,
   },
   winnerRank: {
-    color: "#A7F3D0",
-    fontSize: 14,
-    fontWeight: "800",
+    ...TYPE.headline,
+    color: COLORS.systemGreen,
   },
-  boardSection: {
+  sectionBlock: {
     gap: 8,
   },
   sectionLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    ...TYPE.sectionHeader,
+    fontSize: 12,
   },
   boardRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
+    padding: 10,
   },
-  playersSection: {
-    gap: 8,
+  playersGroup: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
+    overflow: "hidden",
+  },
+  rowDivider: {
+    height: SPACING.hairline,
+    backgroundColor: COLORS.separator,
+    marginLeft: 12,
   },
   playerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: COLORS.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 11,
-    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
   },
   playerRowWinner: {
-    borderColor: COLORS.emerald,
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
+    backgroundColor: COLORS.systemGreenTint,
   },
   playerNameRow: {
     flexDirection: "row",
@@ -334,42 +426,40 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   playerName: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    ...TYPE.subheadline,
+    color: COLORS.label,
+    fontWeight: "600",
   },
   playerHandRank: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: "600",
+    ...TYPE.caption1,
   },
   holeCardsRow: {
     flexDirection: "row",
     gap: 5,
   },
   summaryBox: {
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: 14,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.cardRadius,
+    padding: 12,
   },
   summaryText: {
-    color: COLORS.text,
-    fontSize: 13,
-    lineHeight: 19,
+    ...TYPE.subheadline,
+    color: COLORS.label,
     fontStyle: "italic",
   },
   watermarkRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingTop: 4,
+    borderTopWidth: SPACING.hairline,
+    borderTopColor: COLORS.separator,
   },
   watermark: {
-    color: COLORS.textMuted,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelTertiary,
     fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.8,
+    fontWeight: "600",
+    letterSpacing: 0.6,
   },
   bottomActions: {
     width: "100%",
@@ -379,34 +469,34 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     flex: 1,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlueTint,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    paddingVertical: 14,
-    borderRadius: 16,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderBright,
+    gap: 6,
   },
   secondaryText: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: "800",
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 16,
+    fontWeight: "600",
   },
   primaryBtn: {
     flex: 1,
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlue,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    paddingVertical: 14,
-    borderRadius: 16,
-    backgroundColor: COLORS.emerald,
+    gap: 6,
   },
   primaryText: {
-    color: "#042319",
-    fontSize: 14,
-    fontWeight: "900",
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
 });
