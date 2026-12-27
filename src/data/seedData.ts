@@ -8,6 +8,8 @@ export function createSeedData(): AppData {
     selectedCampus: "ucla",
     activeSessionId: "session-ucla-active",
     userDisplayName: "Daksh",
+    onboardingCompleted: false,
+    dismissedTips: {},
     sessions: [
       {
         id: "session-ucla-active",

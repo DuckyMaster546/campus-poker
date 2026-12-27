@@ -20,6 +20,7 @@ import { computeGreedySettlement, formatUnits } from "../lib/settlement";
 import { useAppState } from "../state/AppStateContext";
 import { CAMPUS_IDS, CAMPUS_META, COLORS } from "../theme";
 import type { Highlight, PokerSession, ReactionKey } from "../types";
+import { QuickTipBanner } from "../components/QuickTipBanner";
 
 type BoardTab = "heater" | "atm" | "highlights";
 
@@ -92,6 +93,8 @@ export function CampusScreen() {
         contentContainerStyle={styles.scrollContent}
       >
         <StatusBanner message={toast} />
+
+        <QuickTipBanner tab="campus" />
 
         <View style={styles.headerRow}>
           <View>

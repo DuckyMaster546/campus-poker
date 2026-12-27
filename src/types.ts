@@ -113,6 +113,14 @@ export interface TournamentState {
   levels: BlindLevel[];
 }
 
+export type TipTab = "game" | "host" | "campus";
+
+export interface DismissedTips {
+  game?: boolean;
+  host?: boolean;
+  campus?: boolean;
+}
+
 export interface AppData {
   sessions: PokerSession[];
   highlights: Highlight[];
@@ -121,4 +129,8 @@ export interface AppData {
   selectedCampus: CampusId;
   activeSessionId: string;
   userDisplayName: string;
+  /** False on first launch and after Reset Demo Data, so onboarding shows. */
+  onboardingCompleted: boolean;
+  /** Per-tab Quick Tip banners the user has dismissed. */
+  dismissedTips: DismissedTips;
 }

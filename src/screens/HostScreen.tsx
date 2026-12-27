@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { QuickTipBanner } from "../components/QuickTipBanner";
 import {
   copyText,
   SectionTitle,
@@ -120,6 +121,8 @@ export function HostScreen() {
         contentContainerStyle={styles.scrollContent}
       >
         <StatusBanner message={toast} />
+
+        <QuickTipBanner tab="host" />
 
         <View style={styles.headerRow}>
           <Text style={styles.screenTitle}>Host &amp; Tourney</Text>

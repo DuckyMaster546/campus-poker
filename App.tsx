@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { OnboardingModal } from "./src/components/OnboardingModal";
 import { CampusScreen } from "./src/screens/CampusScreen";
 import { GameScreen } from "./src/screens/GameScreen";
 import { HostScreen } from "./src/screens/HostScreen";
@@ -24,7 +25,7 @@ const TABS: {
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<TabKey>("game");
-  const { syncMode, realtimeConnected } = useAppState();
+  const { syncMode, realtimeConnected, openOnboarding } = useAppState();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -41,6 +42,17 @@ function AppShell() {
             <Text style={styles.brandTag}>Play-Chips Social Ledger</Text>
           </View>
         </View>
+        <View style={styles.brandRight}>
+        <Pressable
+          onPress={openOnboarding}
+          hitSlop={8}
+          style={styles.guideBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Replay app guide"
+        >
+          <Ionicons name="help" size={16} color={COLORS.emerald} />
+          <Text style={styles.guideBtnText}>Guide</Text>
+        </Pressable>
         <View
           style={[
             styles.betaPill,
@@ -62,6 +74,7 @@ function AppShell() {
                 : "Live Sync"
               : "Local Demo"}
           </Text>
+        </View>
         </View>
       </View>
 
@@ -94,6 +107,9 @@ function AppShell() {
           );
         })}
       </View>
+
+      {/* First-launch onboarding & replayable tutorial */}
+      <OnboardingModal />
     </SafeAreaView>
   );
 }
@@ -153,6 +169,27 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 11,
     fontWeight: "600",
+  },
+  brandRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  guideBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: COLORS.emeraldSoft,
+    borderWidth: 1,
+    borderColor: "rgba(16, 185, 129, 0.4)",
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  guideBtnText: {
+    color: COLORS.emerald,
+    fontSize: 11,
+    fontWeight: "800",
   },
   betaPill: {
     backgroundColor: COLORS.skySoft,

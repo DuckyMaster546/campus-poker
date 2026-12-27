@@ -15,6 +15,7 @@ import { HighlightModal } from "../components/HighlightModal";
 import { RecapCardModal } from "../components/RecapCardModal";
 import { ReelsHudModal } from "../components/ReelsHudModal";
 import { TableJoinModal } from "../components/TableJoinModal";
+import { QuickTipBanner } from "../components/QuickTipBanner";
 import {
   copyText,
   SectionTitle,
@@ -159,6 +160,8 @@ export function GameScreen() {
         contentContainerStyle={styles.scrollContent}
       >
         <StatusBanner message={toast} />
+
+        <QuickTipBanner tab="game" />
 
         {/* Session Switcher */}
         <View style={styles.switcherHeader}>
@@ -696,6 +699,7 @@ export function GameScreen() {
       <HighlightModal
         visible={showHighlightModal}
         session={session}
+        defaultPlayerName={data.userDisplayName}
         onClose={() => setShowHighlightModal(false)}
         onSave={(payload) => {
           addHighlight({

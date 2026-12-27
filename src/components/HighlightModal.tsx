@@ -23,6 +23,8 @@ import { CardBadge, HoleCardPicker } from "./CardBadge";
 interface HighlightModalProps {
   visible: boolean;
   session: PokerSession;
+  /** Handle saved during onboarding; pre-selected when that player is seated. */
+  defaultPlayerName?: string;
   onClose: () => void;
   onSave: (payload: {
     type: HighlightType;
@@ -63,13 +65,19 @@ function getWebSpeechConstructor(): (new () => BrowserSpeechRecognition) | null 
 export function HighlightModal({
   visible,
   session,
+  defaultPlayerName,
   onClose,
   onSave,
 }: HighlightModalProps) {
   const players = session.players.map((p) => p.name);
+  const preferredPlayer = () => {
+    const me = defaultPlayerName?.trim().toLowerCase();
+    const seated = me ? players.find((n) => n.toLowerCase() === me) : undefined;
+    return seated ?? players[0] ?? defaultPlayerName?.trim() ?? "Daksh";
+  };
   const [entryMode, setEntryMode] = useState<"voice" | "manual">("voice");
   const [type, setType] = useState<HighlightType>("crazy_hand");
-  const [playerName, setPlayerName] = useState(players[0] ?? "Daksh");
+  const [playerName, setPlayerName] = useState(preferredPlayer());
   const [cards, setCards] = useState<PlayingCard[]>([]);
   const [potSizeText, setPotSizeText] = useState("");
   const [caption, setCaption] = useState("");
@@ -85,7 +93,7 @@ export function HighlightModal({
 
   useEffect(() => {
     if (visible) {
-      setPlayerName(players[0] ?? "Daksh");
+      setPlayerName(preferredPlayer());
       setType("crazy_hand");
       setCards([]);
       setPotSizeText("");

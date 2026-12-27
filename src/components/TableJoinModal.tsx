@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import QRCode from "qrcode";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Modal,
   Pressable,
@@ -66,6 +66,13 @@ export function TableJoinModal({
   const campus = CAMPUS_META[session.campus];
 
   const qrMatrix = useMemo(() => buildQrSvgPath(deepLink), [deepLink]);
+
+  // Pre-fill the join name with the handle saved during onboarding.
+  useEffect(() => {
+    if (visible && defaultPlayerName) {
+      setPlayerName((prev) => (prev.trim() ? prev : defaultPlayerName));
+    }
+  }, [visible, defaultPlayerName]);
 
   const handleCopy = async () => {
     await Clipboard.setStringAsync(

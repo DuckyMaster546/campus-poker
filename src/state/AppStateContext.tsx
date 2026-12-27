@@ -39,6 +39,7 @@ import type {
   PlayingCard,
   PokerSession,
   ReactionKey,
+  TipTab,
 } from "../types";
 
 const STORAGE_KEY = "campus_poker_v1_state";
@@ -116,6 +117,9 @@ interface AppStateContextValue {
   addBlindLevel: () => void;
   removeBlindLevel: (levelId: string) => void;
   resetDemoData: () => Promise<void>;
+  completeOnboarding: (displayName: string, campus: CampusId) => void;
+  openOnboarding: () => void;
+  dismissTip: (tab: TipTab) => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -144,6 +148,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             }));
             setData({
               ...parsed,
+              // Older saved states predate onboarding: treat them as not completed
+              // so the walkthrough shows once after updating.
+              onboardingCompleted: parsed.onboardingCompleted === true,
+              dismissedTips:
+                parsed.dismissedTips && typeof parsed.dismissedTips === "object"
+                  ? parsed.dismissedTips
+                  : {},
+              userDisplayName:
+                typeof parsed.userDisplayName === "string" ? parsed.userDisplayName : "",
               sessions: migratedSessions,
               tournament: {
                 ...parsed.tournament,
@@ -644,10 +657,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       userStatus: "going",
     };
 
-    setData((prev) => ({
-      ...prev,
-      invites: [newInvite, ...prev.invites],
-    }));
+    setData((prev) => {
+      const me = prev.userDisplayName?.trim() || "Daksh";
+      const personalized: GameInvite = { ...newInvite, hostName: me, rsvps: [me] };
+      return {
+        ...prev,
+        invites: [personalized, ...prev.invites],
+      };
+    });
     return newInvite;
   }, []);
 
@@ -887,6 +904,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const completeOnboarding = useCallback((displayName: string, campus: CampusId) => {
+    const trimmed = displayName.trim();
+    setData((prev) => ({
+      ...prev,
+      onboardingCompleted: true,
+      selectedCampus: campus,
+      userDisplayName: trimmed || prev.userDisplayName,
+    }));
+  }, []);
+
+  const openOnboarding = useCallback(() => {
+    setData((prev) => ({ ...prev, onboardingCompleted: false }));
+  }, []);
+
+  const dismissTip = useCallback((tab: TipTab) => {
+    setData((prev) => ({
+      ...prev,
+      dismissedTips: { ...(prev.dismissedTips ?? {}), [tab]: true },
+    }));
+  }, []);
+
   const resetDemoData = useCallback(async () => {
     const fresh = createSeedData();
     setData(fresh);
@@ -925,6 +963,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       addBlindLevel,
       removeBlindLevel,
       resetDemoData,
+      completeOnboarding,
+      openOnboarding,
+      dismissTip,
     }),
     [
       data,
@@ -957,6 +998,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       addBlindLevel,
       removeBlindLevel,
       resetDemoData,
+      completeOnboarding,
+      openOnboarding,
+      dismissTip,
     ],
   );
 
