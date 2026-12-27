@@ -1,51 +1,25 @@
 import "react-native-url-polyfill/auto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { CampusId } from "../theme";
-import type {
-  Highlight,
-  HighlightType,
-  LedgerMode,
-  PlayerEntry,
-  PlayingCard,
-  PokerSession,
-  ReactionCounts,
-} from "../types";
-import type { ChipCounts } from "./chipCounter";
+import type { LiveTable, LoggedHand, PlayingCard } from "../types";
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? "";
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? "";
+const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
+const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
-export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+export const isSupabaseConfigured = Boolean(
+  SUPABASE_URL &&
+    SUPABASE_ANON_KEY &&
+    SUPABASE_URL.startsWith("https://"),
+);
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
+      auth: { persistSession: false, autoRefreshToken: false },
     })
   : null;
 
-const CAMPUS_PREFIX: Record<CampusId, string> = {
-  ucla: "UCL",
-  usc: "USC",
-  berkeley: "CAL",
-  stanford: "STN",
-};
-
-const CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-export function generateJoinCode(campus: CampusId): string {
-  const prefix = CAMPUS_PREFIX[campus] ?? "PKR";
-  let suffix = "";
-  for (let i = 0; i < 3; i += 1) {
-    suffix += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-  }
-  return `${prefix}${suffix}`;
-}
-
 export function normalizeJoinCode(input: string): string {
-  return input.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6);
+  return input.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 }
 
 export function formatJoinCode(code: string): string {
@@ -54,255 +28,113 @@ export function formatJoinCode(code: string): string {
   return `${clean.slice(0, 3)}-${clean.slice(3)}`;
 }
 
-export function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value,
-  );
+export function generateJoinCode(campus: CampusId): string {
+  const prefixMap: Record<CampusId, string> = {
+    ucla: "UCL",
+    usc: "USC",
+    berkeley: "CAL",
+    stanford: "STN",
+  };
+  const num = Math.floor(100 + Math.random() * 900);
+  return `${prefixMap[campus]}${num}`;
 }
 
-export function createClientUuid(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function createUuid(): string {
+  const g = globalThis as { crypto?: { randomUUID?: () => string } };
+  if (g.crypto?.randomUUID) {
+    return g.crypto.randomUUID();
   }
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
+    const r = Math.floor(Math.random() * 16);
     const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 }
 
-// Remote DB row types
-interface RemoteSessionRow {
-  id: string;
-  join_code: string;
-  title: string;
-  campus: string;
-  location: string;
-  mode: string;
-  default_buy_in: number;
-  status: string;
-  created_at: string;
+export function isUuid(id: string): boolean {
+  return UUID_REGEX.test(id);
 }
 
-interface RemotePlayerRow {
-  id: string;
-  session_id: string;
-  display_name: string;
-  buy_ins: number;
-  total_buy_in: number;
-  final_stack: number;
-  joined_via_qr: boolean;
-}
-
-interface RemoteHighlightRow {
-  id: string;
-  session_id: string | null;
-  campus: string;
-  type: string;
-  player_name: string;
-  cards: PlayingCard[] | null;
-  pot_size: number | null;
-  caption: string;
-  reactions_json: ReactionCounts | null;
-  created_at: string;
-}
-
-function toCampusId(value: string): CampusId {
-  if (value === "ucla" || value === "usc" || value === "berkeley" || value === "stanford") {
-    return value;
+export async function syncTableToSupabase(table: LiveTable): Promise<void> {
+  if (!supabase || !isUuid(table.id)) return;
+  try {
+    await supabase.from("sessions").upsert(
+      {
+        id: table.id,
+        join_code: normalizeJoinCode(table.joinCode),
+        title: table.title,
+        campus: table.campus,
+        location: table.location,
+        mode: "play_chips",
+        default_buy_in: 100,
+        status: table.status === "live" ? "active" : "completed",
+      },
+      { onConflict: "id" },
+    );
+  } catch {
+    // Offline / local fallback
   }
-  return "ucla";
 }
 
-function mapRemotePlayer(row: RemotePlayerRow): PlayerEntry {
-  return {
-    id: row.id,
-    name: row.display_name,
-    buyInCount: row.buy_ins,
-    totalBuyIn: row.total_buy_in,
-    finalStack: row.final_stack,
-    joinedViaQr: row.joined_via_qr,
-  };
-}
+export async function syncHandRevealToSupabase(hand: LoggedHand): Promise<void> {
+  if (!supabase || !isUuid(hand.tableId) || !isUuid(hand.id)) return;
+  try {
+    await supabase.from("table_hands").upsert(
+      {
+        id: hand.id,
+        session_id: hand.tableId,
+        hand_number: hand.handNumber,
+        board_cards: hand.boardCards,
+        winner_name: hand.winnerName,
+        winner_university: hand.winnerUniversity,
+        winner_hand_rank: hand.winnerHandRank,
+        clip_url: hand.clipUri ?? null,
+        ai_summary: hand.aiSummary,
+        revealed_at: hand.revealedAt,
+      },
+      { onConflict: "id" },
+    );
 
-export function mapRemoteHighlight(row: RemoteHighlightRow): Highlight {
-  return {
-    id: row.id,
-    sessionId: row.session_id ?? "",
-    campus: toCampusId(row.campus),
-    type: (row.type as HighlightType) || "crazy_hand",
-    playerName: row.player_name,
-    cards: Array.isArray(row.cards) ? row.cards : [],
-    potSize: row.pot_size ?? undefined,
-    caption: row.caption,
-    createdAt: row.created_at,
-    reactions: row.reactions_json ?? { fire: 0, skull: 0, clown: 0 },
-  };
-}
-
-export async function fetchSessionByJoinCode(
-  rawCode: string,
-): Promise<{ session: PokerSession; highlights: Highlight[] } | null> {
-  if (!supabase) return null;
-  const code = normalizeJoinCode(rawCode);
-  if (code.length !== 6) return null;
-
-  const { data: sessionRow, error } = await supabase
-    .from("sessions")
-    .select("*")
-    .eq("join_code", code)
-    .maybeSingle<RemoteSessionRow>();
-
-  if (error || !sessionRow) return null;
-
-  const [playersRes, highlightsRes] = await Promise.all([
-    supabase
-      .from("session_players")
-      .select("*")
-      .eq("session_id", sessionRow.id)
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("highlights")
-      .select("*")
-      .eq("session_id", sessionRow.id)
-      .order("created_at", { ascending: false }),
-  ]);
-
-  const players = ((playersRes.data ?? []) as RemotePlayerRow[]).map(mapRemotePlayer);
-  const highlights = ((highlightsRes.data ?? []) as RemoteHighlightRow[]).map(mapRemoteHighlight);
-
-  return {
-    session: {
-      id: sessionRow.id,
-      joinCode: sessionRow.join_code,
-      title: sessionRow.title,
-      campus: toCampusId(sessionRow.campus),
-      location: sessionRow.location,
-      mode: (sessionRow.mode as LedgerMode) === "friendly_ledger" ? "friendly_ledger" : "play_chips",
-      defaultBuyIn: sessionRow.default_buy_in,
-      status: sessionRow.status === "completed" ? "completed" : "active",
-      createdAt: sessionRow.created_at,
-      players,
-    },
-    highlights,
-  };
-}
-
-export async function syncSessionToSupabase(session: PokerSession): Promise<void> {
-  if (!supabase || !isUuid(session.id)) return;
-  await supabase.from("sessions").upsert(
-    {
-      id: session.id,
-      join_code: normalizeJoinCode(session.joinCode),
-      title: session.title,
-      campus: session.campus,
-      location: session.location,
-      mode: session.mode,
-      default_buy_in: session.defaultBuyIn,
-      status: session.status,
-    },
-    { onConflict: "id" },
-  );
-
-  if (session.players.length > 0) {
-    const validPlayers = session.players.filter((p) => isUuid(p.id));
-    if (validPlayers.length > 0) {
-      await supabase.from("session_players").upsert(
-        validPlayers.map((p) => ({
-          id: p.id,
-          session_id: session.id,
-          display_name: p.name,
-          buy_ins: p.buyInCount,
-          total_buy_in: p.totalBuyIn,
-          final_stack: p.finalStack,
-          joined_via_qr: Boolean(p.joinedViaQr),
+    if (hand.players.length > 0) {
+      await supabase.from("hand_hole_cards").upsert(
+        hand.players.map((p) => ({
+          hand_id: hand.id,
+          player_name: p.name,
+          university: p.university,
+          cards: p.cards,
         })),
-        { onConflict: "id" },
+        { onConflict: "hand_id,player_name" },
       );
     }
-  }
-}
-
-export async function syncPlayerToSupabase(
-  sessionId: string,
-  player: PlayerEntry,
-): Promise<void> {
-  if (!supabase || !isUuid(sessionId) || !isUuid(player.id)) return;
-  await supabase.from("session_players").upsert(
-    {
-      id: player.id,
-      session_id: sessionId,
-      display_name: player.name,
-      buy_ins: player.buyInCount,
-      total_buy_in: player.totalBuyIn,
-      final_stack: player.finalStack,
-      joined_via_qr: Boolean(player.joinedViaQr),
-    },
-    { onConflict: "id" },
-  );
-}
-
-export async function deletePlayerFromSupabase(playerId: string): Promise<void> {
-  if (!supabase || !isUuid(playerId)) return;
-  await supabase.from("session_players").delete().eq("id", playerId);
-}
-
-export async function syncHighlightToSupabase(highlight: Highlight): Promise<void> {
-  if (!supabase || !isUuid(highlight.id)) return;
-  await supabase.from("highlights").upsert(
-    {
-      id: highlight.id,
-      session_id: isUuid(highlight.sessionId) ? highlight.sessionId : null,
-      campus: highlight.campus,
-      type: highlight.type,
-      player_name: highlight.playerName,
-      cards: highlight.cards,
-      pot_size: highlight.potSize ?? null,
-      caption: highlight.caption,
-      reactions_json: highlight.reactions,
-    },
-    { onConflict: "id" },
-  );
-}
-
-export async function invokeParseHighlightEdge(
-  transcript: string,
-  players: string[],
-): Promise<{
-  playerName: string;
-  type: HighlightType;
-  cards: PlayingCard[];
-  potSize?: number;
-  caption: string;
-  source?: string;
-} | null> {
-  if (!supabase) return null;
-  try {
-    const { data, error } = await supabase.functions.invoke("parse-highlight", {
-      body: { transcript, players },
-    });
-    if (error || !data) return null;
-    return data;
   } catch {
-    return null;
+    // Offline / local fallback
   }
 }
 
-export async function invokeCountChipsEdge(
-  imageBase64: string,
-  mimeType: string,
-): Promise<{
-  counts: ChipCounts | null;
-  confidence: string;
-  note: string;
-} | null> {
+export async function invokeAnalyzeHandEdge(payload: {
+  tableTitle: string;
+  transcript?: string;
+  boardCards: PlayingCard[];
+  players: {
+    name: string;
+    university: CampusId;
+    cards: PlayingCard[];
+    handRank: string;
+  }[];
+  winnerName: string;
+  winnerUniversity: CampusId;
+  winnerHandRank: string;
+}): Promise<{ aiSummary: string; source?: string } | null> {
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase.functions.invoke("count-chips", {
-      body: { imageBase64, mimeType },
+    const { data, error } = await supabase.functions.invoke("analyze-hand", {
+      body: payload,
     });
-    if (error || !data) return null;
-    return data;
+    if (error || !data || typeof data.aiSummary !== "string") return null;
+    return { aiSummary: data.aiSummary, source: data.source };
   } catch {
     return null;
   }

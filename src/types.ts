@@ -1,7 +1,5 @@
 import type { CampusId } from "./theme";
 
-export type LedgerMode = "play_chips" | "friendly_ledger";
-
 export type CardRank =
   | "A"
   | "K"
@@ -24,77 +22,92 @@ export interface PlayingCard {
   suit: CardSuit;
 }
 
-export type HighlightType =
-  | "crazy_hand"
-  | "bad_beat"
-  | "insane_bluff"
-  | "table_quote";
+export type TableMode = "game" | "tourney";
+export type TableVisibility = "public" | "campus";
 
-export type ReactionKey = "fire" | "skull" | "clown";
-
-export interface ReactionCounts {
-  fire: number;
-  skull: number;
-  clown: number;
+export interface UserProfile {
+  name: string;
+  campus: CampusId;
 }
 
-export interface PlayerEntry {
+export interface SeatedPlayer {
   id: string;
   name: string;
-  buyInCount: number;
-  /** Total chips/points put in (buyInCount * defaultBuyIn + any custom adjustment) */
-  totalBuyIn: number;
-  /** Final stack at cashout or current stack count */
-  finalStack: number;
-  /** True when the player joined via Table QR / Join Code */
+  university: CampusId;
+  holeCards: PlayingCard[];
+  locked: boolean;
   joinedViaQr?: boolean;
 }
 
-export interface Highlight {
+export interface LiveTable {
   id: string;
-  sessionId: string;
-  campus: CampusId;
-  type: HighlightType;
-  playerName: string;
-  cards: PlayingCard[];
-  potSize?: number;
-  caption: string;
-  createdAt: string;
-  reactions: ReactionCounts;
-  userReacted?: Partial<Record<ReactionKey, boolean>>;
-}
-
-export interface PokerSession {
-  id: string;
-  joinCode: string;
+  joinCode: string; // 6-char uppercase code e.g. UCL482
   title: string;
   campus: CampusId;
-  location: string;
-  mode: LedgerMode;
-  defaultBuyIn: number;
-  status: "active" | "completed";
-  createdAt: string;
-  players: PlayerEntry[];
-}
-
-export interface GameInvite {
-  id: string;
-  title: string;
-  campus: CampusId;
-  location: string;
-  dateTimeLabel: string;
-  maxSeats: number;
-  mode: LedgerMode;
   hostName: string;
-  startingChips: number;
-  notes: string;
-  rsvps: string[];
-  waitlist: string[];
-  userStatus: "none" | "going" | "waitlist";
+  hostUniversity: CampusId;
+  mode: TableMode;
+  visibility: TableVisibility;
+  location: string;
+  maxSeats: number;
+  seats: SeatedPlayer[];
+  handNumber: number;
+  activeClipUri?: string;
+  activeClipDurationSec?: number;
+  status: "live" | "ended";
+  createdAt: string;
+}
+
+export interface RevealedPlayerHand {
+  name: string;
+  university: CampusId;
+  cards: PlayingCard[];
+  handRank: string;
+  detail: string;
+  isWinner: boolean;
+}
+
+export interface LoggedHand {
+  id: string;
+  tableId: string;
+  tableTitle: string;
+  tableMode: TableMode;
+  campus: CampusId;
+  location: string;
+  handNumber: number;
+  boardCards: PlayingCard[];
+  players: RevealedPlayerHand[];
+  winnerName: string;
+  winnerUniversity: CampusId;
+  winnerHandRank: string;
+  aiSummary: string;
+  clipUri?: string;
+  reactions: {
+    fire: number;
+    skull: number;
+  };
+  userReactions: {
+    fire?: boolean;
+    skull?: boolean;
+  };
+  revealedAt: string;
+}
+
+export interface PublicGameListing {
+  id: string;
+  title: string;
+  campus: CampusId;
+  hostName: string;
+  hostUniversity: CampusId;
+  mode: TableMode;
+  location: string;
+  startsAt: string;
+  maxSeats: number;
+  rsvps: { name: string; university: CampusId }[];
+  liveJoinCode?: string;
 }
 
 export interface BlindLevel {
-  id: string;
   level: number;
   smallBlind: number;
   bigBlind: number;
@@ -102,35 +115,13 @@ export interface BlindLevel {
   durationMinutes: number;
 }
 
-export interface TournamentState {
-  name: string;
-  startingStack: number;
-  totalEntrants: number;
-  playersRemaining: number;
-  currentLevelIndex: number;
-  secondsRemaining: number;
-  isRunning: boolean;
-  levels: BlindLevel[];
-}
-
-export type TipTab = "game" | "host" | "campus";
-
-export interface DismissedTips {
-  game?: boolean;
-  host?: boolean;
-  campus?: boolean;
-}
-
-export interface AppData {
-  sessions: PokerSession[];
-  highlights: Highlight[];
-  invites: GameInvite[];
-  tournament: TournamentState;
-  selectedCampus: CampusId;
-  activeSessionId: string;
-  userDisplayName: string;
-  /** False on first launch and after Reset Demo Data, so onboarding shows. */
-  onboardingCompleted: boolean;
-  /** Per-tab Quick Tip banners the user has dismissed. */
-  dismissedTips: DismissedTips;
+export interface PersistedAppState {
+  profile: UserProfile;
+  hasCompletedOnboarding: boolean;
+  tables: LiveTable[];
+  hands: LoggedHand[];
+  publicGames: PublicGameListing[];
+  activeTableId: string | null;
+  activeRole: "host" | "player" | null;
+  activeSeatPlayerId: string | null;
 }

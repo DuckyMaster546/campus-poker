@@ -7,132 +7,89 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { createSeedData } from "../data/seedData";
+import { createInitialSeedState } from "../data/seedData";
 import {
-  createClientUuid,
-  deletePlayerFromSupabase,
-  fetchSessionByJoinCode,
+  dealRandomHoleCards,
+  determineHandWinners,
+} from "../lib/pokerEvaluator";
+import {
+  createUuid,
   generateJoinCode,
+  invokeAnalyzeHandEdge,
   isSupabaseConfigured,
-  isUuid,
-  mapRemoteHighlight,
   normalizeJoinCode,
-  supabase,
-  syncHighlightToSupabase,
-  syncPlayerToSupabase,
-  syncSessionToSupabase,
+  syncHandRevealToSupabase,
+  syncTableToSupabase,
 } from "../lib/supabase";
-import {
-  createDefaultBlindLevels,
-  skipBlindLevel,
-  tickTournamentSecond,
-} from "../lib/tournament";
 import type { CampusId } from "../theme";
 import type {
-  AppData,
-  BlindLevel,
-  GameInvite,
-  Highlight,
-  HighlightType,
-  LedgerMode,
-  PlayerEntry,
+  LiveTable,
+  LoggedHand,
+  PersistedAppState,
   PlayingCard,
-  PokerSession,
-  ReactionKey,
-  TipTab,
+  PublicGameListing,
+  SeatedPlayer,
+  TableMode,
+  TableVisibility,
 } from "../types";
 
-const STORAGE_KEY = "campus_poker_v1_state";
+const STORAGE_KEY = "@campus_poker_v3_table_cam";
 
-interface CreateSessionInput {
+const DEMO_FRIENDS: { name: string; university: CampusId }[] = [
+  { name: "Maya", university: "ucla" },
+  { name: "Noah", university: "ucla" },
+  { name: "Chloe", university: "usc" },
+  { name: "Ethan", university: "ucla" },
+  { name: "Aarav", university: "berkeley" },
+  { name: "Tessa", university: "stanford" },
+  { name: "Devon", university: "usc" },
+];
+
+export interface HostTableInput {
   title: string;
-  campus: CampusId;
+  mode: TableMode;
+  visibility: TableVisibility;
   location: string;
-  mode: LedgerMode;
-  defaultBuyIn: number;
-  initialPlayers: string[];
-}
-
-interface AddHighlightInput {
-  sessionId: string;
-  campus: CampusId;
-  type: HighlightType;
-  playerName: string;
-  cards: PlayingCard[];
-  potSize?: number;
-  caption: string;
-}
-
-interface CreateInviteInput {
-  title: string;
-  campus: CampusId;
-  location: string;
-  dateTimeLabel: string;
-  maxSeats: number;
-  mode: LedgerMode;
-  startingChips: number;
-  notes: string;
 }
 
 export interface JoinTableResult {
   ok: boolean;
   message: string;
-  sessionId?: string;
-  playerId?: string;
+  tableId?: string;
 }
 
 interface AppStateContextValue {
-  data: AppData;
-  isHydrated: boolean;
+  state: PersistedAppState;
+  hydrated: boolean;
   syncMode: "live" | "local";
-  realtimeConnected: boolean;
-  setSelectedCampus: (campus: CampusId) => void;
-  setActiveSessionId: (sessionId: string) => void;
-  setUserDisplayName: (name: string) => void;
-  createSession: (input: CreateSessionInput) => PokerSession;
-  joinTableByCode: (rawCode: string, playerName: string) => Promise<JoinTableResult>;
-  toggleSessionStatus: (sessionId: string) => void;
-  addPlayerToSession: (sessionId: string, name: string, joinedViaQr?: boolean) => void;
-  removePlayerFromSession: (sessionId: string, playerId: string) => void;
-  addRebuyToPlayer: (sessionId: string, playerId: string) => void;
-  adjustPlayerBuyInCount: (sessionId: string, playerId: string, delta: 1 | -1) => void;
-  updatePlayerFinalStack: (sessionId: string, playerId: string, finalStack: number) => void;
-  addHighlight: (input: AddHighlightInput) => Highlight;
-  toggleHighlightReaction: (highlightId: string, reaction: ReactionKey) => void;
-  createInvite: (input: CreateInviteInput) => GameInvite;
-  toggleInviteRsvp: (inviteId: string) => void;
-  addGuestToInvite: (inviteId: string, guestName: string) => void;
-  toggleTournamentRunning: () => void;
-  skipTournamentLevel: (delta: 1 | -1) => void;
-  resetTournamentTimer: () => void;
-  updateTournamentMeta: (patch: {
-    name?: string;
-    startingStack?: number;
-    totalEntrants?: number;
-    playersRemaining?: number;
-  }) => void;
-  recordKnockout: () => void;
-  addTournamentEntrant: () => void;
-  updateBlindLevel: (levelId: string, patch: Partial<Omit<BlindLevel, "id" | "level">>) => void;
-  addBlindLevel: () => void;
-  removeBlindLevel: (levelId: string) => void;
+  activeTable: LiveTable | null;
+  activeSeat: SeatedPlayer | null;
+  completeOnboarding: (name: string, campus: CampusId) => void;
+  reopenOnboarding: () => void;
+  updateProfile: (name: string, campus: CampusId) => void;
+  hostTable: (input: HostTableInput) => LiveTable;
+  openExistingTableAsHost: (tableId: string) => void;
+  joinTableByCode: (code: string) => JoinTableResult;
+  leaveActiveTable: () => void;
+  lockMyHoleCards: (cards: PlayingCard[]) => void;
+  addDemoFriendToTable: () => void;
+  setActiveTableClip: (uri: string | undefined, durationSec?: number) => void;
+  revealHandAndLog: (
+    boardCards: PlayingCard[],
+    note?: string,
+  ) => Promise<LoggedHand | null>;
+  toggleHandReaction: (handId: string, emoji: "fire" | "skull") => void;
+  togglePublicGameRsvp: (gameId: string) => void;
   resetDemoData: () => Promise<void>;
-  completeOnboarding: (displayName: string, campus: CampusId) => void;
-  openOnboarding: () => void;
-  dismissTip: (tab: TipTab) => void;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
 
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<AppData>(() => createSeedData());
-  const [isHydrated, setIsHydrated] = useState(false);
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
-  const syncMode: "live" | "local" = isSupabaseConfigured ? "live" : "local";
+  const [state, setState] = useState<PersistedAppState>(() =>
+    createInitialSeedState(),
+  );
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -140,36 +97,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       .then((raw) => {
         if (!mounted || !raw) return;
         try {
-          const parsed = JSON.parse(raw) as AppData;
-          if (parsed && Array.isArray(parsed.sessions) && parsed.tournament) {
-            const migratedSessions = parsed.sessions.map((s) => ({
-              ...s,
-              joinCode: s.joinCode ? normalizeJoinCode(s.joinCode) : generateJoinCode(s.campus),
-            }));
-            setData({
+          const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
+          if (parsed && parsed.profile && Array.isArray(parsed.tables)) {
+            setState((prev) => ({
+              ...prev,
               ...parsed,
-              // Older saved states predate onboarding: treat them as not completed
-              // so the walkthrough shows once after updating.
-              onboardingCompleted: parsed.onboardingCompleted === true,
-              dismissedTips:
-                parsed.dismissedTips && typeof parsed.dismissedTips === "object"
-                  ? parsed.dismissedTips
-                  : {},
-              userDisplayName:
-                typeof parsed.userDisplayName === "string" ? parsed.userDisplayName : "",
-              sessions: migratedSessions,
-              tournament: {
-                ...parsed.tournament,
-                isRunning: false,
-              },
-            });
+            }));
           }
         } catch {
-          // Ignore corrupted local storage and keep seed data
+          // ignore malformed storage
         }
       })
       .finally(() => {
-        if (mounted) setIsHydrated(true);
+        if (mounted) setHydrated(true);
       });
     return () => {
       mounted = false;
@@ -177,835 +117,479 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isHydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {});
-  }, [data, isHydrated]);
+    if (!hydrated) return;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
+  }, [state, hydrated]);
 
-  // Supabase Realtime subscription for the active cloud session
-  useEffect(() => {
-    if (!supabase || !isSupabaseConfigured || !isUuid(data.activeSessionId)) {
-      setRealtimeConnected(false);
-      return;
-    }
+  const activeTable = useMemo(() => {
+    if (!state.activeTableId) return null;
+    return state.tables.find((t) => t.id === state.activeTableId) ?? null;
+  }, [state.tables, state.activeTableId]);
 
-    const activeId = data.activeSessionId;
-    const channel = supabase
-      .channel(`table-${activeId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "session_players",
-          filter: `session_id=eq.${activeId}`,
-        },
-        (payload) => {
-          setData((prev) => ({
-            ...prev,
-            sessions: prev.sessions.map((s) => {
-              if (s.id !== activeId) return s;
-              if (payload.eventType === "DELETE") {
-                const deletedId = (payload.old as { id?: string })?.id;
-                return {
-                  ...s,
-                  players: s.players.filter((p) => p.id !== deletedId),
-                };
-              }
-              const row = payload.new as {
-                id: string;
-                display_name: string;
-                buy_ins: number;
-                total_buy_in: number;
-                final_stack: number;
-                joined_via_qr: boolean;
-              };
-              const mapped: PlayerEntry = {
-                id: row.id,
-                name: row.display_name,
-                buyInCount: row.buy_ins,
-                totalBuyIn: row.total_buy_in,
-                finalStack: row.final_stack,
-                joinedViaQr: row.joined_via_qr,
-              };
-              const exists = s.players.some((p) => p.id === mapped.id);
-              return {
-                ...s,
-                players: exists
-                  ? s.players.map((p) => (p.id === mapped.id ? mapped : p))
-                  : [...s.players, mapped],
-              };
-            }),
-          }));
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "sessions",
-          filter: `id=eq.${activeId}`,
-        },
-        (payload) => {
-          const row = payload.new as { status?: string; title?: string; location?: string };
-          setData((prev) => ({
-            ...prev,
-            sessions: prev.sessions.map((s) =>
-              s.id === activeId
-                ? {
-                    ...s,
-                    status: row.status === "completed" ? "completed" : "active",
-                    title: row.title ?? s.title,
-                    location: row.location ?? s.location,
-                  }
-                : s,
-            ),
-          }));
-        },
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "highlights",
-          filter: `session_id=eq.${activeId}`,
-        },
-        (payload) => {
-          const incoming = mapRemoteHighlight(payload.new as never);
-          setData((prev) => {
-            if (prev.highlights.some((h) => h.id === incoming.id)) return prev;
-            return { ...prev, highlights: [incoming, ...prev.highlights] };
-          });
-        },
-      )
-      .subscribe((status) => {
-        setRealtimeConnected(status === "SUBSCRIBED");
-      });
+  const activeSeat = useMemo(() => {
+    if (!activeTable || !state.activeSeatPlayerId) return null;
+    return (
+      activeTable.seats.find((s) => s.id === state.activeSeatPlayerId) ?? null
+    );
+  }, [activeTable, state.activeSeatPlayerId]);
 
-    return () => {
-      setRealtimeConnected(false);
-      supabase?.removeChannel(channel).catch(() => {});
-    };
-  }, [data.activeSessionId]);
-
-  // Live tournament countdown tick
-  useEffect(() => {
-    if (!data.tournament.isRunning) return;
-    const interval = setInterval(() => {
-      setData((prev) => ({
-        ...prev,
-        tournament: tickTournamentSecond(prev.tournament),
-      }));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [data.tournament.isRunning]);
-
-  const setSelectedCampus = useCallback((campus: CampusId) => {
-    setData((prev) => ({ ...prev, selectedCampus: campus }));
-  }, []);
-
-  const setActiveSessionId = useCallback((sessionId: string) => {
-    setData((prev) => ({ ...prev, activeSessionId: sessionId }));
-  }, []);
-
-  const setUserDisplayName = useCallback((name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setData((prev) => ({ ...prev, userDisplayName: trimmed }));
-  }, []);
-
-  const createSession = useCallback((input: CreateSessionInput): PokerSession => {
-    const cleanBuyIn = Math.max(10, Math.round(input.defaultBuyIn || 1000));
-    const names = input.initialPlayers.map((n) => n.trim()).filter(Boolean);
-    const finalNames = names.length > 0 ? names : ["Daksh", "Guest 1"];
-
-    const newSession: PokerSession = {
-      id: createClientUuid(),
-      joinCode: generateJoinCode(input.campus),
-      title: input.title.trim() || "Dorm Poker Night",
-      campus: input.campus,
-      location: input.location.trim() || "Campus Lounge",
-      mode: input.mode,
-      defaultBuyIn: cleanBuyIn,
-      status: "active",
-      createdAt: new Date().toISOString(),
-      players: finalNames.map((name) => ({
-        id: createClientUuid(),
-        name,
-        buyInCount: 1,
-        totalBuyIn: cleanBuyIn,
-        finalStack: cleanBuyIn,
-      })),
-    };
-
-    setData((prev) => ({
+  const completeOnboarding = useCallback((name: string, campus: CampusId) => {
+    const cleanName = name.trim() || "Daksh";
+    setState((prev) => ({
       ...prev,
-      sessions: [newSession, ...prev.sessions],
-      activeSessionId: newSession.id,
+      profile: { name: cleanName, campus },
+      hasCompletedOnboarding: true,
     }));
+  }, []);
 
-    if (isSupabaseConfigured) {
-      syncSessionToSupabase(newSession).catch(() => {});
-    }
+  const reopenOnboarding = useCallback(() => {
+    setState((prev) => ({ ...prev, hasCompletedOnboarding: false }));
+  }, []);
 
-    return newSession;
+  const updateProfile = useCallback((name: string, campus: CampusId) => {
+    const cleanName = name.trim() || "Player";
+    setState((prev) => ({
+      ...prev,
+      profile: { name: cleanName, campus },
+    }));
+  }, []);
+
+  const hostTable = useCallback(
+    (input: HostTableInput): LiveTable => {
+      const id = createUuid();
+      const joinCode = generateJoinCode(state.profile.campus);
+      const hostName = state.profile.name.trim() || "Host";
+      const hostCampus = state.profile.campus;
+
+      // Deal host 2 starter cards (they can also lock/change anytime) + 2 pre-seated friends in demo so reveal works fast
+      const hostCards = dealRandomHoleCards([]);
+      const friend1Cards = dealRandomHoleCards(hostCards);
+      const friend2Cards = dealRandomHoleCards([...hostCards, ...friend1Cards]);
+
+      const hostSeat: SeatedPlayer = {
+        id: createUuid(),
+        name: hostName,
+        university: hostCampus,
+        holeCards: hostCards,
+        locked: true,
+      };
+
+      const friend1: SeatedPlayer = {
+        id: createUuid(),
+        name: hostName.toLowerCase() === "maya" ? "Noah" : "Maya",
+        university: hostCampus,
+        holeCards: friend1Cards,
+        locked: true,
+        joinedViaQr: true,
+      };
+
+      const friend2: SeatedPlayer = {
+        id: createUuid(),
+        name: "Chloe",
+        university: hostCampus === "ucla" ? "usc" : "ucla",
+        holeCards: friend2Cards,
+        locked: true,
+        joinedViaQr: true,
+      };
+
+      const newTable: LiveTable = {
+        id,
+        joinCode,
+        title: input.title.trim() || (input.mode === "tourney" ? "Dorm Tourney" : "Friday Dorm Table"),
+        campus: hostCampus,
+        hostName,
+        hostUniversity: hostCampus,
+        mode: input.mode,
+        visibility: input.visibility,
+        location: input.location.trim() || "Dorm Lounge",
+        maxSeats: input.mode === "tourney" ? 16 : 8,
+        seats: [hostSeat, friend1, friend2],
+        handNumber: 1,
+        status: "live",
+        createdAt: new Date().toISOString(),
+      };
+
+      const newPublicListing: PublicGameListing | null =
+        input.visibility === "public"
+          ? {
+              id: `pub-${id}`,
+              title: newTable.title,
+              campus: hostCampus,
+              hostName,
+              hostUniversity: hostCampus,
+              mode: input.mode,
+              location: newTable.location,
+              startsAt: "LIVE NOW",
+              maxSeats: newTable.maxSeats,
+              rsvps: newTable.seats.map((s) => ({
+                name: s.name,
+                university: s.university,
+              })),
+              liveJoinCode: joinCode,
+            }
+          : null;
+
+      setState((prev) => ({
+        ...prev,
+        tables: [newTable, ...prev.tables],
+        publicGames: newPublicListing
+          ? [newPublicListing, ...prev.publicGames]
+          : prev.publicGames,
+        activeTableId: newTable.id,
+        activeRole: "host",
+        activeSeatPlayerId: hostSeat.id,
+      }));
+
+      void syncTableToSupabase(newTable);
+      return newTable;
+    },
+    [state.profile],
+  );
+
+  const openExistingTableAsHost = useCallback((tableId: string) => {
+    setState((prev) => {
+      const table = prev.tables.find((t) => t.id === tableId);
+      if (!table) return prev;
+      return {
+        ...prev,
+        activeTableId: table.id,
+        activeRole: "host",
+        activeSeatPlayerId: table.seats[0]?.id ?? null,
+      };
+    });
   }, []);
 
   const joinTableByCode = useCallback(
-    async (rawCode: string, rawPlayerName: string): Promise<JoinTableResult> => {
-      const code = normalizeJoinCode(rawCode);
-      const playerName = rawPlayerName.trim();
-      if (code.length !== 6) {
+    (rawCode: string): JoinTableResult => {
+      const clean = normalizeJoinCode(rawCode);
+      if (clean.length !== 6) {
         return { ok: false, message: "Enter a 6-character table code (e.g. UCL-482)." };
       }
-      if (!playerName) {
-        return { ok: false, message: "Enter your display name to take a seat." };
-      }
 
-      // 1. Check local sessions first
-      const localMatch = data.sessions.find(
-        (s) => normalizeJoinCode(s.joinCode) === code,
+      const found = state.tables.find(
+        (t) => normalizeJoinCode(t.joinCode) === clean,
       );
-      if (localMatch) {
-        const existingPlayer = localMatch.players.find(
-          (p) => p.name.toLowerCase() === playerName.toLowerCase(),
-        );
-        const newPlayer: PlayerEntry = existingPlayer ?? {
-          id: createClientUuid(),
-          name: playerName,
-          buyInCount: 1,
-          totalBuyIn: localMatch.defaultBuyIn,
-          finalStack: localMatch.defaultBuyIn,
-          joinedViaQr: true,
-        };
-
-        setData((prev) => ({
-          ...prev,
-          activeSessionId: localMatch.id,
-          userDisplayName: playerName,
-          sessions: prev.sessions.map((s) =>
-            s.id === localMatch.id && !existingPlayer
-              ? { ...s, players: [...s.players, newPlayer] }
-              : s,
-          ),
-        }));
-
-        if (!existingPlayer && isSupabaseConfigured) {
-          syncPlayerToSupabase(localMatch.id, newPlayer).catch(() => {});
-        }
-
+      if (!found) {
         return {
-          ok: true,
-          message: existingPlayer
-            ? `Rejoined ${localMatch.title} as ${existingPlayer.name}.`
-            : `Joined ${localMatch.title} as ${playerName}!`,
-          sessionId: localMatch.id,
-          playerId: newPlayer.id,
+          ok: false,
+          message: `No live table found for ${clean}. Try UCL-482 to test.`,
         };
       }
 
-      // 2. Check Supabase cloud tables if configured
-      if (isSupabaseConfigured) {
-        const remote = await fetchSessionByJoinCode(code);
-        if (remote) {
-          const existingPlayer = remote.session.players.find(
-            (p) => p.name.toLowerCase() === playerName.toLowerCase(),
-          );
-          const newPlayer: PlayerEntry = existingPlayer ?? {
-            id: createClientUuid(),
-            name: playerName,
-            buyInCount: 1,
-            totalBuyIn: remote.session.defaultBuyIn,
-            finalStack: remote.session.defaultBuyIn,
-            joinedViaQr: true,
-          };
+      const myName = state.profile.name.trim() || "Player";
+      const myUni = state.profile.campus;
+      const existingSeat = found.seats.find(
+        (s) => s.name.toLowerCase() === myName.toLowerCase(),
+      );
+      const seatId = existingSeat ? existingSeat.id : createUuid();
 
-          const hydratedSession: PokerSession = existingPlayer
-            ? remote.session
-            : {
-                ...remote.session,
-                players: [...remote.session.players, newPlayer],
-              };
-
-          setData((prev) => {
-            const otherSessions = prev.sessions.filter((s) => s.id !== hydratedSession.id);
-            const existingHlIds = new Set(prev.highlights.map((h) => h.id));
-            const mergedHighlights = [
-              ...remote.highlights.filter((h) => !existingHlIds.has(h.id)),
-              ...prev.highlights,
-            ];
+      setState((prev) => ({
+        ...prev,
+        tables: prev.tables.map((t) => {
+          if (t.id !== found.id) return t;
+          if (existingSeat) {
             return {
-              ...prev,
-              activeSessionId: hydratedSession.id,
-              userDisplayName: playerName,
-              sessions: [hydratedSession, ...otherSessions],
-              highlights: mergedHighlights,
+              ...t,
+              seats: t.seats.map((s) =>
+                s.id === existingSeat.id ? { ...s, university: myUni } : s,
+              ),
             };
-          });
-
-          if (!existingPlayer) {
-            syncPlayerToSupabase(hydratedSession.id, newPlayer).catch(() => {});
           }
-
           return {
-            ok: true,
-            message: `Joined live table "${hydratedSession.title}" as ${playerName}!`,
-            sessionId: hydratedSession.id,
-            playerId: newPlayer.id,
+            ...t,
+            seats: [
+              ...t.seats,
+              {
+                id: seatId,
+                name: myName,
+                university: myUni,
+                holeCards: [],
+                locked: false,
+                joinedViaQr: true,
+              },
+            ],
           };
-        }
-      }
+        }),
+        activeTableId: found.id,
+        activeRole: "player",
+        activeSeatPlayerId: seatId,
+      }));
 
-      return {
-        ok: false,
-        message: isSupabaseConfigured
-          ? `No active table found for code ${code}. Double-check with the host.`
-          : `No local table matches ${code}. Try UCL-482 or connect Supabase for cross-device sync.`,
-      };
+      return { ok: true, message: `Joined ${found.title}`, tableId: found.id };
     },
-    [data.sessions],
+    [state.tables, state.profile],
   );
 
-  const toggleSessionStatus = useCallback((sessionId: string) => {
-    setData((prev) => {
-      const nextSessions = prev.sessions.map((s) =>
-        s.id === sessionId
-          ? { ...s, status: (s.status === "active" ? "completed" : "active") as "active" | "completed" }
-          : s,
-      );
-      const updated = nextSessions.find((s) => s.id === sessionId);
-      if (updated && isSupabaseConfigured) {
-        syncSessionToSupabase(updated).catch(() => {});
-      }
-      return { ...prev, sessions: nextSessions };
+  const leaveActiveTable = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      activeTableId: null,
+      activeRole: null,
+      activeSeatPlayerId: null,
+    }));
+  }, []);
+
+  const lockMyHoleCards = useCallback((cards: PlayingCard[]) => {
+    if (cards.length !== 2) return;
+    setState((prev) => {
+      if (!prev.activeTableId || !prev.activeSeatPlayerId) return prev;
+      return {
+        ...prev,
+        tables: prev.tables.map((t) => {
+          if (t.id !== prev.activeTableId) return t;
+          return {
+            ...t,
+            seats: t.seats.map((s) =>
+              s.id === prev.activeSeatPlayerId
+                ? { ...s, holeCards: cards, locked: true }
+                : s,
+            ),
+          };
+        }),
+      };
     });
   }, []);
 
-  const addPlayerToSession = useCallback(
-    (sessionId: string, name: string, joinedViaQr = false) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      setData((prev) => ({
-        ...prev,
-        sessions: prev.sessions.map((s) => {
-          if (s.id !== sessionId) return s;
-          const newPlayer: PlayerEntry = {
-            id: createClientUuid(),
-            name: trimmed,
-            buyInCount: 1,
-            totalBuyIn: s.defaultBuyIn,
-            finalStack: s.defaultBuyIn,
-            joinedViaQr,
-          };
-          if (isSupabaseConfigured) {
-            syncPlayerToSupabase(sessionId, newPlayer).catch(() => {});
-          }
-          return {
-            ...s,
-            players: [...s.players, newPlayer],
-          };
-        }),
-      }));
-    },
-    [],
-  );
+  const addDemoFriendToTable = useCallback(() => {
+    setState((prev) => {
+      if (!prev.activeTableId) return prev;
+      const table = prev.tables.find((t) => t.id === prev.activeTableId);
+      if (!table || table.seats.length >= table.maxSeats) return prev;
 
-  const removePlayerFromSession = useCallback((sessionId: string, playerId: string) => {
-    setData((prev) => ({
-      ...prev,
-      sessions: prev.sessions.map((s) =>
-        s.id === sessionId
-          ? { ...s, players: s.players.filter((p) => p.id !== playerId) }
-          : s,
-      ),
-    }));
-    if (isSupabaseConfigured) {
-      deletePlayerFromSupabase(playerId).catch(() => {});
-    }
+      const existingNames = new Set(table.seats.map((s) => s.name.toLowerCase()));
+      const nextFriend =
+        DEMO_FRIENDS.find((f) => !existingNames.has(f.name.toLowerCase())) ?? {
+          name: `Player ${table.seats.length + 1}`,
+          university: table.campus,
+        };
+
+      const usedCards = table.seats.flatMap((s) => s.holeCards);
+      const dealt = dealRandomHoleCards(usedCards);
+
+      const newSeat: SeatedPlayer = {
+        id: createUuid(),
+        name: nextFriend.name,
+        university: nextFriend.university,
+        holeCards: dealt,
+        locked: true,
+        joinedViaQr: true,
+      };
+
+      return {
+        ...prev,
+        tables: prev.tables.map((t) =>
+          t.id === table.id ? { ...t, seats: [...t.seats, newSeat] } : t,
+        ),
+      };
+    });
   }, []);
 
-  const adjustPlayerBuyInCount = useCallback(
-    (sessionId: string, playerId: string, delta: 1 | -1) => {
-      setData((prev) => ({
-        ...prev,
-        sessions: prev.sessions.map((s) => {
-          if (s.id !== sessionId) return s;
-          return {
-            ...s,
-            players: s.players.map((p) => {
-              if (p.id !== playerId) return p;
-              const nextCount = Math.max(1, p.buyInCount + delta);
-              const diff = nextCount - p.buyInCount;
-              const updated: PlayerEntry = {
-                ...p,
-                buyInCount: nextCount,
-                totalBuyIn: Math.max(0, p.totalBuyIn + diff * s.defaultBuyIn),
-              };
-              if (isSupabaseConfigured) {
-                syncPlayerToSupabase(sessionId, updated).catch(() => {});
-              }
-              return updated;
-            }),
-          };
-        }),
-      }));
+  const setActiveTableClip = useCallback(
+    (uri: string | undefined, durationSec?: number) => {
+      setState((prev) => {
+        if (!prev.activeTableId) return prev;
+        return {
+          ...prev,
+          tables: prev.tables.map((t) =>
+            t.id === prev.activeTableId
+              ? { ...t, activeClipUri: uri, activeClipDurationSec: durationSec }
+              : t,
+          ),
+        };
+      });
     },
     [],
   );
 
-  const addRebuyToPlayer = useCallback(
-    (sessionId: string, playerId: string) => {
-      adjustPlayerBuyInCount(sessionId, playerId, 1);
-    },
-    [adjustPlayerBuyInCount],
-  );
+  const revealHandAndLog = useCallback(
+    async (
+      boardCards: PlayingCard[],
+      note?: string,
+    ): Promise<LoggedHand | null> => {
+      if (!activeTable || boardCards.length !== 5) return null;
 
-  const updatePlayerFinalStack = useCallback(
-    (sessionId: string, playerId: string, finalStack: number) => {
-      const safeStack = Math.max(0, Math.round(finalStack));
-      setData((prev) => ({
+      // Ensure every seated player has 2 cards to evaluate
+      const lockedPlayers = activeTable.seats.filter(
+        (s) => s.locked && s.holeCards.length === 2,
+      );
+      if (lockedPlayers.length === 0) return null;
+
+      const outcome = determineHandWinners(
+        boardCards,
+        lockedPlayers.map((s) => ({
+          id: s.id,
+          name: s.name,
+          university: s.university,
+          holeCards: s.holeCards,
+        })),
+      );
+
+      const primaryWinner = outcome.winners[0];
+      let aiSummary = note?.trim()
+        ? `${outcome.headline}. ${note.trim()}`
+        : `${primaryWinner.name} (${primaryWinner.university.toUpperCase()}) takes down Hand #${activeTable.handNumber} with ${primaryWinner.evaluation.detail} at ${activeTable.title}.`;
+
+      // Try Supabase Edge Function analyze-hand for AI broadcast summary
+      const edgeRes = await invokeAnalyzeHandEdge({
+        tableTitle: activeTable.title,
+        transcript: note,
+        boardCards,
+        players: outcome.results.map((r) => ({
+          name: r.name,
+          university: r.university,
+          cards: r.holeCards,
+          handRank: r.evaluation.rankName,
+        })),
+        winnerName: primaryWinner.name,
+        winnerUniversity: primaryWinner.university,
+        winnerHandRank: primaryWinner.evaluation.rankName,
+      });
+
+      if (edgeRes?.aiSummary) {
+        aiSummary = edgeRes.aiSummary;
+      }
+
+      const handId = createUuid();
+      const revealedHand: LoggedHand = {
+        id: handId,
+        tableId: activeTable.id,
+        tableTitle: activeTable.title,
+        tableMode: activeTable.mode,
+        campus: activeTable.campus,
+        location: activeTable.location,
+        handNumber: activeTable.handNumber,
+        boardCards,
+        players: outcome.results.map((r) => ({
+          name: r.name,
+          university: r.university,
+          cards: r.holeCards,
+          handRank: r.evaluation.rankName,
+          detail: r.evaluation.detail,
+          isWinner: r.isWinner,
+        })),
+        winnerName: primaryWinner.name,
+        winnerUniversity: primaryWinner.university,
+        winnerHandRank: primaryWinner.evaluation.rankName,
+        aiSummary,
+        clipUri: activeTable.activeClipUri,
+        reactions: { fire: 1, skull: 0 },
+        userReactions: { fire: true },
+        revealedAt: new Date().toISOString(),
+      };
+
+      // Advance table to next hand and deal fresh locked demo cards for friends
+      setState((prev) => ({
         ...prev,
-        sessions: prev.sessions.map((s) => {
-          if (s.id !== sessionId) return s;
+        hands: [revealedHand, ...prev.hands],
+        tables: prev.tables.map((t) => {
+          if (t.id !== activeTable.id) return t;
+          const used: PlayingCard[] = [];
+          const refreshedSeats = t.seats.map((seat) => {
+            const fresh = dealRandomHoleCards(used);
+            used.push(...fresh);
+            return {
+              ...seat,
+              holeCards: fresh,
+              locked: true,
+            };
+          });
           return {
-            ...s,
-            players: s.players.map((p) => {
-              if (p.id !== playerId) return p;
-              const updated = { ...p, finalStack: safeStack };
-              if (isSupabaseConfigured) {
-                syncPlayerToSupabase(sessionId, updated).catch(() => {});
-              }
-              return updated;
-            }),
+            ...t,
+            handNumber: t.handNumber + 1,
+            activeClipUri: undefined,
+            activeClipDurationSec: undefined,
+            seats: refreshedSeats,
           };
         }),
       }));
+
+      void syncHandRevealToSupabase(revealedHand);
+      return revealedHand;
     },
-    [],
+    [activeTable],
   );
 
-  const addHighlight = useCallback((input: AddHighlightInput): Highlight => {
-    const newHighlight: Highlight = {
-      id: createClientUuid(),
-      sessionId: input.sessionId,
-      campus: input.campus,
-      type: input.type,
-      playerName: input.playerName.trim() || "Table Regular",
-      cards: input.cards.slice(0, 2),
-      potSize: input.potSize && input.potSize > 0 ? Math.round(input.potSize) : undefined,
-      caption: input.caption.trim(),
-      createdAt: new Date().toISOString(),
-      reactions: { fire: 1, skull: 0, clown: 0 },
-      userReacted: { fire: true },
-    };
-
-    setData((prev) => ({
-      ...prev,
-      highlights: [newHighlight, ...prev.highlights],
-    }));
-
-    if (isSupabaseConfigured) {
-      syncHighlightToSupabase(newHighlight).catch(() => {});
-    }
-
-    return newHighlight;
-  }, []);
-
-  const toggleHighlightReaction = useCallback(
-    (highlightId: string, reaction: ReactionKey) => {
-      setData((prev) => ({
+  const toggleHandReaction = useCallback(
+    (handId: string, emoji: "fire" | "skull") => {
+      setState((prev) => ({
         ...prev,
-        highlights: prev.highlights.map((h) => {
-          if (h.id !== highlightId) return h;
-          const already = Boolean(h.userReacted?.[reaction]);
-          const updated: Highlight = {
+        hands: prev.hands.map((h) => {
+          if (h.id !== handId) return h;
+          const already = Boolean(h.userReactions[emoji]);
+          return {
             ...h,
             reactions: {
               ...h.reactions,
-              [reaction]: Math.max(0, h.reactions[reaction] + (already ? -1 : 1)),
+              [emoji]: Math.max(0, h.reactions[emoji] + (already ? -1 : 1)),
             },
-            userReacted: {
-              ...h.userReacted,
-              [reaction]: !already,
+            userReactions: {
+              ...h.userReactions,
+              [emoji]: !already,
             },
           };
-          if (isSupabaseConfigured) {
-            syncHighlightToSupabase(updated).catch(() => {});
-          }
-          return updated;
         }),
       }));
     },
     [],
   );
 
-  const createInvite = useCallback((input: CreateInviteInput): GameInvite => {
-    const newInvite: GameInvite = {
-      id: makeId("inv"),
-      title: input.title.trim() || "Dorm Poker Night",
-      campus: input.campus,
-      location: input.location.trim() || "De Neve Lounge",
-      dateTimeLabel: input.dateTimeLabel.trim() || "Tonight · 9:00 PM",
-      maxSeats: Math.max(2, Math.min(12, Math.round(input.maxSeats || 8))),
-      mode: input.mode,
-      hostName: "Daksh",
-      startingChips: Math.max(100, Math.round(input.startingChips || 1000)),
-      notes: input.notes.trim(),
-      rsvps: ["Daksh"],
-      waitlist: [],
-      userStatus: "going",
-    };
-
-    setData((prev) => {
-      const me = prev.userDisplayName?.trim() || "Daksh";
-      const personalized: GameInvite = { ...newInvite, hostName: me, rsvps: [me] };
-      return {
+  const togglePublicGameRsvp = useCallback(
+    (gameId: string) => {
+      const me = { name: state.profile.name, university: state.profile.campus };
+      setState((prev) => ({
         ...prev,
-        invites: [personalized, ...prev.invites],
-      };
-    });
-    return newInvite;
-  }, []);
-
-  const toggleInviteRsvp = useCallback((inviteId: string) => {
-    setData((prev) => {
-      const me = prev.userDisplayName || "Daksh";
-      return {
-        ...prev,
-        invites: prev.invites.map((inv) => {
-          if (inv.id !== inviteId) return inv;
-
-          if (inv.userStatus === "going") {
-            const nextRsvps = inv.rsvps.filter((n) => n !== me);
-            const nextWaitlist = [...inv.waitlist];
-            if (nextRsvps.length < inv.maxSeats && nextWaitlist.length > 0) {
-              const promoted = nextWaitlist.shift()!;
-              nextRsvps.push(promoted);
-            }
+        publicGames: prev.publicGames.map((g) => {
+          if (g.id !== gameId) return g;
+          const exists = g.rsvps.some(
+            (r) => r.name.toLowerCase() === me.name.toLowerCase(),
+          );
+          if (exists) {
             return {
-              ...inv,
-              rsvps: nextRsvps,
-              waitlist: nextWaitlist,
-              userStatus: "none",
+              ...g,
+              rsvps: g.rsvps.filter(
+                (r) => r.name.toLowerCase() !== me.name.toLowerCase(),
+              ),
             };
           }
-
-          if (inv.userStatus === "waitlist") {
-            return {
-              ...inv,
-              waitlist: inv.waitlist.filter((n) => n !== me),
-              userStatus: "none",
-            };
-          }
-
-          if (inv.rsvps.length < inv.maxSeats) {
-            return {
-              ...inv,
-              rsvps: [...inv.rsvps, me],
-              userStatus: "going",
-            };
-          }
-          return {
-            ...inv,
-            waitlist: [...inv.waitlist, me],
-            userStatus: "waitlist",
-          };
+          if (g.rsvps.length >= g.maxSeats) return g;
+          return { ...g, rsvps: [...g.rsvps, me] };
         }),
-      };
-    });
-  }, []);
-
-  const addGuestToInvite = useCallback((inviteId: string, guestName: string) => {
-    const trimmed = guestName.trim();
-    if (!trimmed) return;
-    setData((prev) => ({
-      ...prev,
-      invites: prev.invites.map((inv) => {
-        if (inv.id !== inviteId) return inv;
-        if (inv.rsvps.includes(trimmed) || inv.waitlist.includes(trimmed)) {
-          return inv;
-        }
-        if (inv.rsvps.length < inv.maxSeats) {
-          return { ...inv, rsvps: [...inv.rsvps, trimmed] };
-        }
-        return { ...inv, waitlist: [...inv.waitlist, trimmed] };
-      }),
-    }));
-  }, []);
-
-  const toggleTournamentRunning = useCallback(() => {
-    setData((prev) => ({
-      ...prev,
-      tournament: {
-        ...prev.tournament,
-        isRunning: !prev.tournament.isRunning,
-      },
-    }));
-  }, []);
-
-  const skipTournamentLevel = useCallback((delta: 1 | -1) => {
-    setData((prev) => ({
-      ...prev,
-      tournament: skipBlindLevel(prev.tournament, delta),
-    }));
-  }, []);
-
-  const resetTournamentTimer = useCallback(() => {
-    setData((prev) => {
-      const levels =
-        prev.tournament.levels.length > 0
-          ? prev.tournament.levels
-          : createDefaultBlindLevels();
-      return {
-        ...prev,
-        tournament: {
-          ...prev.tournament,
-          isRunning: false,
-          currentLevelIndex: 0,
-          secondsRemaining: levels[0].durationMinutes * 60,
-          levels,
-        },
-      };
-    });
-  }, []);
-
-  const updateTournamentMeta = useCallback(
-    (patch: {
-      name?: string;
-      startingStack?: number;
-      totalEntrants?: number;
-      playersRemaining?: number;
-    }) => {
-      setData((prev) => {
-        const nextEntrants = Math.max(
-          2,
-          patch.totalEntrants ?? prev.tournament.totalEntrants,
-        );
-        const nextRemaining = Math.max(
-          1,
-          Math.min(
-            nextEntrants,
-            patch.playersRemaining ?? prev.tournament.playersRemaining,
-          ),
-        );
-        return {
-          ...prev,
-          tournament: {
-            ...prev.tournament,
-            name: patch.name ?? prev.tournament.name,
-            startingStack: Math.max(
-              100,
-              patch.startingStack ?? prev.tournament.startingStack,
-            ),
-            totalEntrants: nextEntrants,
-            playersRemaining: nextRemaining,
-          },
-        };
-      });
+      }));
     },
-    [],
+    [state.profile],
   );
-
-  const recordKnockout = useCallback(() => {
-    setData((prev) => ({
-      ...prev,
-      tournament: {
-        ...prev.tournament,
-        playersRemaining: Math.max(1, prev.tournament.playersRemaining - 1),
-      },
-    }));
-  }, []);
-
-  const addTournamentEntrant = useCallback(() => {
-    setData((prev) => ({
-      ...prev,
-      tournament: {
-        ...prev.tournament,
-        totalEntrants: prev.tournament.totalEntrants + 1,
-        playersRemaining: prev.tournament.playersRemaining + 1,
-      },
-    }));
-  }, []);
-
-  const updateBlindLevel = useCallback(
-    (levelId: string, patch: Partial<Omit<BlindLevel, "id" | "level">>) => {
-      setData((prev) => {
-        const nextLevels = prev.tournament.levels.map((lvl) => {
-          if (lvl.id !== levelId) return lvl;
-          return {
-            ...lvl,
-            smallBlind: Math.max(5, patch.smallBlind ?? lvl.smallBlind),
-            bigBlind: Math.max(10, patch.bigBlind ?? lvl.bigBlind),
-            ante: Math.max(0, patch.ante ?? lvl.ante),
-            durationMinutes: Math.max(1, patch.durationMinutes ?? lvl.durationMinutes),
-          };
-        });
-        const currentLvl = nextLevels[prev.tournament.currentLevelIndex];
-        const secondsRemaining =
-          currentLvl && currentLvl.id === levelId && patch.durationMinutes !== undefined
-            ? currentLvl.durationMinutes * 60
-            : prev.tournament.secondsRemaining;
-        return {
-          ...prev,
-          tournament: {
-            ...prev.tournament,
-            levels: nextLevels,
-            secondsRemaining,
-          },
-        };
-      });
-    },
-    [],
-  );
-
-  const addBlindLevel = useCallback(() => {
-    setData((prev) => {
-      const levels = prev.tournament.levels;
-      const last = levels[levels.length - 1];
-      const nextNum = levels.length + 1;
-      const nextLevel: BlindLevel = {
-        id: makeId("lvl"),
-        level: nextNum,
-        smallBlind: last ? last.smallBlind * 2 : 25,
-        bigBlind: last ? last.bigBlind * 2 : 50,
-        ante: last ? Math.max(25, last.ante * 2) : 0,
-        durationMinutes: last ? last.durationMinutes : 15,
-      };
-      return {
-        ...prev,
-        tournament: {
-          ...prev.tournament,
-          levels: [...levels, nextLevel],
-        },
-      };
-    });
-  }, []);
-
-  const removeBlindLevel = useCallback((levelId: string) => {
-    setData((prev) => {
-      if (prev.tournament.levels.length <= 1) return prev;
-      const filtered = prev.tournament.levels
-        .filter((l) => l.id !== levelId)
-        .map((l, idx) => ({ ...l, level: idx + 1 }));
-      const nextIndex = Math.min(
-        prev.tournament.currentLevelIndex,
-        filtered.length - 1,
-      );
-      return {
-        ...prev,
-        tournament: {
-          ...prev.tournament,
-          levels: filtered,
-          currentLevelIndex: nextIndex,
-          secondsRemaining: filtered[nextIndex].durationMinutes * 60,
-        },
-      };
-    });
-  }, []);
-
-  const completeOnboarding = useCallback((displayName: string, campus: CampusId) => {
-    const trimmed = displayName.trim();
-    setData((prev) => ({
-      ...prev,
-      onboardingCompleted: true,
-      selectedCampus: campus,
-      userDisplayName: trimmed || prev.userDisplayName,
-    }));
-  }, []);
-
-  const openOnboarding = useCallback(() => {
-    setData((prev) => ({ ...prev, onboardingCompleted: false }));
-  }, []);
-
-  const dismissTip = useCallback((tab: TipTab) => {
-    setData((prev) => ({
-      ...prev,
-      dismissedTips: { ...(prev.dismissedTips ?? {}), [tab]: true },
-    }));
-  }, []);
 
   const resetDemoData = useCallback(async () => {
-    const fresh = createSeedData();
-    setData(fresh);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(fresh)).catch(() => {});
+    await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+    setState(createInitialSeedState());
   }, []);
 
-  const value = useMemo<AppStateContextValue>(
-    () => ({
-      data,
-      isHydrated,
-      syncMode,
-      realtimeConnected,
-      setSelectedCampus,
-      setActiveSessionId,
-      setUserDisplayName,
-      createSession,
-      joinTableByCode,
-      toggleSessionStatus,
-      addPlayerToSession,
-      removePlayerFromSession,
-      addRebuyToPlayer,
-      adjustPlayerBuyInCount,
-      updatePlayerFinalStack,
-      addHighlight,
-      toggleHighlightReaction,
-      createInvite,
-      toggleInviteRsvp,
-      addGuestToInvite,
-      toggleTournamentRunning,
-      skipTournamentLevel,
-      resetTournamentTimer,
-      updateTournamentMeta,
-      recordKnockout,
-      addTournamentEntrant,
-      updateBlindLevel,
-      addBlindLevel,
-      removeBlindLevel,
-      resetDemoData,
-      completeOnboarding,
-      openOnboarding,
-      dismissTip,
-    }),
-    [
-      data,
-      isHydrated,
-      syncMode,
-      realtimeConnected,
-      setSelectedCampus,
-      setActiveSessionId,
-      setUserDisplayName,
-      createSession,
-      joinTableByCode,
-      toggleSessionStatus,
-      addPlayerToSession,
-      removePlayerFromSession,
-      addRebuyToPlayer,
-      adjustPlayerBuyInCount,
-      updatePlayerFinalStack,
-      addHighlight,
-      toggleHighlightReaction,
-      createInvite,
-      toggleInviteRsvp,
-      addGuestToInvite,
-      toggleTournamentRunning,
-      skipTournamentLevel,
-      resetTournamentTimer,
-      updateTournamentMeta,
-      recordKnockout,
-      addTournamentEntrant,
-      updateBlindLevel,
-      addBlindLevel,
-      removeBlindLevel,
-      resetDemoData,
-      completeOnboarding,
-      openOnboarding,
-      dismissTip,
-    ],
-  );
+  const value: AppStateContextValue = {
+    state,
+    hydrated,
+    syncMode: isSupabaseConfigured ? "live" : "local",
+    activeTable,
+    activeSeat,
+    completeOnboarding,
+    reopenOnboarding,
+    updateProfile,
+    hostTable,
+    openExistingTableAsHost,
+    joinTableByCode,
+    leaveActiveTable,
+    lockMyHoleCards,
+    addDemoFriendToTable,
+    setActiveTableClip,
+    revealHandAndLog,
+    toggleHandReaction,
+    togglePublicGameRsvp,
+    resetDemoData,
+  };
 
   return (
-    <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>
+    <AppStateContext.Provider value={value}>
+      {children}
+    </AppStateContext.Provider>
   );
 }
 
