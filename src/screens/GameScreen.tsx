@@ -10,8 +10,11 @@ import {
   View,
 } from "react-native";
 import { CardBadge } from "../components/CardBadge";
+import { ChipScannerModal } from "../components/ChipScannerModal";
 import { HighlightModal } from "../components/HighlightModal";
 import { RecapCardModal } from "../components/RecapCardModal";
+import { ReelsHudModal } from "../components/ReelsHudModal";
+import { TableJoinModal } from "../components/TableJoinModal";
 import {
   copyText,
   SectionTitle,
@@ -24,15 +27,19 @@ import {
   formatSettlementText,
   formatUnits,
 } from "../lib/settlement";
+import { formatJoinCode } from "../lib/supabase";
 import { useAppState } from "../state/AppStateContext";
 import { CAMPUS_IDS, CAMPUS_META, COLORS, type CampusId } from "../theme";
-import type { LedgerMode, PlayerEntry } from "../types";
+import type { Highlight, LedgerMode, PlayerEntry } from "../types";
 
 export function GameScreen() {
   const {
     data,
+    syncMode,
+    realtimeConnected,
     setActiveSessionId,
     createSession,
+    joinTableByCode,
     toggleSessionStatus,
     addPlayerToSession,
     removePlayerFromSession,
@@ -53,6 +60,9 @@ export function GameScreen() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showHighlightModal, setShowHighlightModal] = useState(false);
   const [showRecapModal, setShowRecapModal] = useState(false);
+  const [showTableJoinModal, setShowTableJoinModal] = useState(false);
+  const [scannerPlayer, setScannerPlayer] = useState<PlayerEntry | null>(null);
+  const [reelsHighlight, setReelsHighlight] = useState<Highlight | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Create Session form state
@@ -224,10 +234,20 @@ export function GameScreen() {
                 </Text>
               </View>
             </View>
-            <Pressable
-              onPress={() => toggleSessionStatus(session.id)}
-              style={styles.statusToggle}
-            >
+            <View style={styles.heroTopActions}>
+              <Pressable
+                onPress={() => setShowTableJoinModal(true)}
+                style={styles.qrHeaderBtn}
+              >
+                <Ionicons name="qr-code-outline" size={14} color={COLORS.emerald} />
+                <Text style={styles.qrHeaderBtnText}>
+                  {formatJoinCode(session.joinCode || "UCL482")}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => toggleSessionStatus(session.id)}
+                style={styles.statusToggle}
+              >
               <Ionicons
                 name={session.status === "active" ? "checkmark-circle-outline" : "refresh"}
                 size={15}
@@ -237,6 +257,7 @@ export function GameScreen() {
                 {session.status === "active" ? "Finish" : "Reopen"}
               </Text>
             </Pressable>
+            </View>
           </View>
 
           <Text style={styles.heroTitle}>{session.title}</Text>
@@ -327,7 +348,14 @@ export function GameScreen() {
               <View key={p.id} style={styles.playerCard}>
                 <View style={styles.playerTop}>
                   <View style={styles.playerIdentity}>
-                    <Text style={styles.playerName}>{p.name}</Text>
+                    <View style={styles.playerNameRow}>
+                        <Text style={styles.playerName}>{p.name}</Text>
+                        {p.joinedViaQr ? (
+                          <View style={styles.qrSeatBadge}>
+                            <Text style={styles.qrSeatBadgeText}>QR</Text>
+                          </View>
+                        ) : null}
+                      </View>
                     <Text style={styles.playerSub}>
                       {p.buyInCount} {p.buyInCount === 1 ? "buy-in" : "buy-ins"} (
                       {p.totalBuyIn.toLocaleString("en-US")})
@@ -375,15 +403,24 @@ export function GameScreen() {
                     </Pressable>
                   </View>
 
-                  <Pressable
-                    onPress={() => openStackEditor(p)}
-                    style={styles.stackBtn}
-                  >
-                    <Text style={styles.stackBtnLabel}>Final Stack</Text>
-                    <Text style={styles.stackBtnValue}>
-                      {p.finalStack.toLocaleString("en-US")} ✎
-                    </Text>
-                  </Pressable>
+                  <View style={styles.stackActionGroup}>
+                    <Pressable
+                      onPress={() => setScannerPlayer(p)}
+                      style={styles.scanChipBtn}
+                    >
+                      <Ionicons name="camera-outline" size={15} color={COLORS.sky} />
+                      <Text style={styles.scanChipBtnText}>Scan</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => openStackEditor(p)}
+                      style={styles.stackBtn}
+                    >
+                      <Text style={styles.stackBtnLabel}>Final Stack</Text>
+                      <Text style={styles.stackBtnValue}>
+                        {p.finalStack.toLocaleString("en-US")} ✎
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             );
@@ -467,11 +504,22 @@ export function GameScreen() {
                   ) : null}
                 </View>
                 <Text style={styles.hlCaption}>{h.caption}</Text>
-                {h.potSize ? (
-                  <Text style={styles.hlPot}>
-                    Pot: {h.potSize.toLocaleString("en-US")} chips
-                  </Text>
-                ) : null}
+                <View style={styles.hlFooterRow}>
+                  {h.potSize ? (
+                    <Text style={styles.hlPot}>
+                      Pot: {h.potSize.toLocaleString("en-US")} chips
+                    </Text>
+                  ) : (
+                    <View />
+                  )}
+                  <Pressable
+                    onPress={() => setReelsHighlight(h)}
+                    style={styles.reelsHudBtn}
+                  >
+                    <Ionicons name="videocam-outline" size={13} color={COLORS.violet} />
+                    <Text style={styles.reelsHudBtnText}>Reels HUD</Text>
+                  </Pressable>
+                </View>
               </View>
             ))}
           </View>
@@ -660,6 +708,38 @@ export function GameScreen() {
       />
 
       {/* 9:16 Recap Card Modal */}
+      <TableJoinModal
+        visible={showTableJoinModal}
+        session={session}
+        syncMode={syncMode}
+        realtimeConnected={realtimeConnected}
+        defaultPlayerName={data.userDisplayName}
+        onClose={() => setShowTableJoinModal(false)}
+        onJoinTable={async (code, name) => {
+          const res = await joinTableByCode(code, name);
+          if (res.ok) flashToast(res.message);
+          return res;
+        }}
+      />
+
+      <ChipScannerModal
+        visible={Boolean(scannerPlayer)}
+        playerName={scannerPlayer?.name ?? ""}
+        currentStack={scannerPlayer?.finalStack ?? 0}
+        onClose={() => setScannerPlayer(null)}
+        onApplyStack={(total) => {
+          if (!scannerPlayer) return;
+          updatePlayerFinalStack(session.id, scannerPlayer.id, total);
+          flashToast(`Updated ${scannerPlayer.name}'s stack to ${total.toLocaleString("en-US")}`);
+        }}
+      />
+
+      <ReelsHudModal
+        visible={Boolean(reelsHighlight)}
+        highlight={reelsHighlight}
+        onClose={() => setReelsHighlight(null)}
+      />
+
       <RecapCardModal
         visible={showRecapModal}
         session={session}
@@ -779,6 +859,89 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: "700",
+  },
+  heroTopActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  qrHeaderBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.emeraldSoft,
+    borderWidth: 1,
+    borderColor: COLORS.emerald,
+  },
+  qrHeaderBtnText: {
+    color: COLORS.emerald,
+    fontSize: 11,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+  playerNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  qrSeatBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: COLORS.skySoft,
+    borderWidth: 1,
+    borderColor: "rgba(56, 189, 248, 0.35)",
+  },
+  qrSeatBadgeText: {
+    color: COLORS.sky,
+    fontSize: 9,
+    fontWeight: "900",
+  },
+  stackActionGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  scanChipBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: COLORS.skySoft,
+    borderWidth: 1,
+    borderColor: "rgba(56, 189, 248, 0.35)",
+  },
+  scanChipBtnText: {
+    color: COLORS.sky,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  hlFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  reelsHudBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.violetSoft,
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.4)",
+  },
+  reelsHudBtnText: {
+    color: COLORS.violet,
+    fontSize: 11,
+    fontWeight: "800",
   },
   statusToggle: {
     flexDirection: "row",

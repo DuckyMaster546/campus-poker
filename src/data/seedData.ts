@@ -11,6 +11,7 @@ export function createSeedData(): AppData {
     sessions: [
       {
         id: "session-ucla-active",
+        joinCode: "UCL482",
         title: "Boelter 5440 Late Night",
         campus: "ucla",
         location: "Boelter Hall 5440 · Connections Lab",
@@ -28,6 +29,7 @@ export function createSeedData(): AppData {
       },
       {
         id: "session-ucla-friday",
+        joinCode: "UCL915",
         title: "Westwood Friday Night Heater",
         campus: "ucla",
         location: "De Neve Plaza · Floor 4 Lounge",
@@ -46,6 +48,7 @@ export function createSeedData(): AppData {
       },
       {
         id: "session-usc-1",
+        joinCode: "USC204",
         title: "Trojan Village Turbo",
         campus: "usc",
         location: "USC Village · McCarthy Study Room",
@@ -62,6 +65,7 @@ export function createSeedData(): AppData {
       },
       {
         id: "session-cal-1",
+        joinCode: "CAL731",
         title: "Soda Hall 2AM Table",
         campus: "berkeley",
         location: "Unit 2 Commons",
@@ -78,6 +82,7 @@ export function createSeedData(): AppData {
       },
       {
         id: "session-stan-1",
+        joinCode: "STN509",
         title: "Wilbur Dorm Bounty",
         campus: "stanford",
         location: "Wilbur Hall East Lounge",

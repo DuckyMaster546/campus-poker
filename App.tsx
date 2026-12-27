@@ -6,7 +6,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { CampusScreen } from "./src/screens/CampusScreen";
 import { GameScreen } from "./src/screens/GameScreen";
 import { HostScreen } from "./src/screens/HostScreen";
-import { AppStateProvider } from "./src/state/AppStateContext";
+import { AppStateProvider, useAppState } from "./src/state/AppStateContext";
 import { COLORS } from "./src/theme";
 
 type TabKey = "game" | "host" | "campus";
@@ -24,6 +24,7 @@ const TABS: {
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<TabKey>("game");
+  const { syncMode, realtimeConnected } = useAppState();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -40,8 +41,27 @@ function AppShell() {
             <Text style={styles.brandTag}>Play-Chips Social Ledger</Text>
           </View>
         </View>
-        <View style={styles.betaPill}>
-          <Text style={styles.betaPillText}>UCLA v1</Text>
+        <View
+          style={[
+            styles.betaPill,
+            syncMode === "live" && {
+              backgroundColor: COLORS.emeraldSoft,
+              borderColor: COLORS.emerald,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.betaPillText,
+              syncMode === "live" && { color: COLORS.emerald },
+            ]}
+          >
+            {syncMode === "live"
+              ? realtimeConnected
+                ? "● Live Sync"
+                : "Live Sync"
+              : "Local Demo"}
+          </Text>
         </View>
       </View>
 

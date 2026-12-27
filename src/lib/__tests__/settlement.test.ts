@@ -49,6 +49,7 @@ describe("computeGreedySettlement", () => {
   it("formats a clean shareable summary string", () => {
     const session: PokerSession = {
       id: "s1",
+      joinCode: "UCL303",
       title: "Boelter Night",
       campus: "ucla",
       location: "Boelter 5440",

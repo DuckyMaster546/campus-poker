@@ -1,65 +1,53 @@
-# ♠️ Campus Poker (v1)
+# Campus Poker
 
-A casual, play-chips college poker companion built with **React Native + Expo (TypeScript)** for iOS, Android, and Web. Designed for dorm tables, campus poker clubs (starting with UCLA), and shareable post-game banter — strictly play-chips & friendly social ledger (no real-money processing or rake).
+Cross-platform React Native + Expo (TypeScript) social poker ledger, highlight studio, and campus hub for college home games (UCLA default, plus USC, UC Berkeley, and Stanford). Strictly **play-chips & friendly social ledger** — no real-money wagering or processing.
 
-## Features in v1
+## What's Inside (v2)
 
-1. **Live Session Ledger & Minimal Settlement (`Game` tab)**
-   - Create sessions with campus tag, location, `Play Chips` or `Friendly Ledger` mode, and default buy-in.
-   - Add/remove players, tap `+ Rebuy` / `−1`, and tap any player's **Final Stack** to cash out.
-   - Real-time chip-balance indicator (flags exact surplus or deficit).
-   - **Greedy minimum-transfer settlement calculator** (`src/lib/settlement.ts`) with one-tap Copy & Native Share formatted for group chats.
-2. **Fun Highlight Logger**
-   - Log `Crazy Hand`, `Bad Beat`, `Insane Bluff`, or `Table Quote` moments with a visual 2-card hole-card picker (e.g. `7♣ 2♦`), player picker, optional pot size, and caption.
-   - Highlights save to the session and immediately post to the Campus Feed.
-3. **9:16 Shareable Post-Game Recap Card**
-   - Vertical "Spotify Wrapped / Strava for Poker Night" card showing campus pill, **Biggest Heater**, **ATM Award**, **Top Highlight** (with card badges), and table standings.
-   - Includes native `Share.share`, copyable recap text, and a **Screenshot Mode** toggle that hides UI chrome for clean 9:16 Snap/IG Story screenshots.
-4. **Host Game & Dorm Tournament Mode (`Host` tab)**
-   - **Partiful-style Game Invite Creator** with seat capacity bar, live RSVP / Waitlist toggle, quick-add friends, and one-tap shareable invite text.
-   - **Dorm Tournament Blind Timer** with live countdown clock, play/pause/skip/reset, editable blind structure (SB/BB/Ante/Duration), knockout & re-entry tracker, and auto-calculated average stack.
-5. **University Spaces & Campus Hub (`Campus` tab)**
-   - Pre-seeded with **UCLA** (default), **USC**, **UC Berkeley**, and **Stanford**.
-   - **UCLA vs. USC Rivalry Cup** tracker, dynamic campus leaderboards (**Biggest Heater**, **ATM Award**, **Most Highlights**), and Campus Feed with persisted `🔥 / 💀 / 🤡` reactions.
-   - Local persistence via `@react-native-async-storage/async-storage` + one-tap **Reset Demo Data**.
+- **Game Ledger & Minimal Settlement:** Track buy-ins, quick rebuys, chip balance checks, and minimum-transfer settlements with one-tap copy/share.
+- **QR Table Join & Supabase Realtime Sync:** Tap the 6-character table code pill (e.g. `UCL-482`) in any session header to show a scannable QR code (`campuspoker://join/<CODE>`) or join an existing table from another phone so every player can tap their own `+ Rebuy`, enter their own Final Stack, and drop highlights live.
+- **Voice / Quick Speak Highlight Capture + Reels HUD:** Dictate or type natural-language poker moments (*"Jake just rivered a straight with 7-2 offsuit for a 400 chip pot"*) to auto-extract player, hand type, hole cards, and pot size—then tap **Reels HUD** on any highlight for a 9:16 poker-broadcast overlay with Screenshot Mode for IG Reels, TikTok, and Snap Stories.
+- **Photo Chip-Stack Counter:** Tap **Scan** next to any player's Final Stack to snap or pick a photo of their stack, optionally run Vision AI counting via Supabase Edge Functions, and fine-tune counts in 2 seconds with color-chip steppers (White 1, Red 5, Blue 10, Green 25, Black 100 — all editable).
+- **Host & Campus Hubs:** Partiful-style RSVP/waitlist invites, live dorm tournament blind timer + knockout tracker, UCLA vs. USC rivalry board, dynamic fun leaderboards, and a 9:16 Recap Card.
 
----
+## Quick Start
 
-## Quick Start (Mac / iPhone / Xcode / Web)
+Requires **Node.js 22.13+**.
 
-### 1. Clone & Install
 ```bash
-git clone https://github.com/DuckyMaster546/campus-poker.git
-cd campus-poker
 npm install
-```
-
-### 2. Run on iPhone Immediately (Expo Go — fastest)
-```bash
 npx expo start
 ```
-Scan the QR code with the iOS Camera app (with **Expo Go** installed from the App Store).
 
-### 3. Open & Run in Xcode / iOS Simulator
+- Press **`i`** for Xcode iOS Simulator, **`w`** for Web preview, or scan the QR code with **Expo Go** on iPhone/Android.
+- Runs out of the box in **Local Demo** mode with pre-seeded UCLA data and on-device persistence (`AsyncStorage`).
+
+## Optional: Enable Live Sync (Supabase Postgres + Realtime + Edge Functions)
+
+1. Copy `.env.example` to `.env` (never commit `.env`):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Fill in your Supabase project URL and publishable/anon key:
+
+   ```env
+   EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-or-publishable-key
+   ```
+
+3. Database schema & Realtime publication live in `supabase/migrations/001_campus_poker.sql`.
+4. Edge Functions live in:
+   - `supabase/functions/parse-highlight/index.ts` — parses spoken highlight transcripts (uses `XAI_API_KEY` or `OPENAI_API_KEY` Supabase secret when set, otherwise falls back to structured parsing).
+   - `supabase/functions/count-chips/index.ts` — counts chip stack photos by color when `XAI_API_KEY` or `OPENAI_API_KEY` is set as a Supabase secret.
+
+Once `.env` is configured and you restart `npx expo start`, the header badge switches from **Local Demo** to **Live Sync**.
+
+## Scripts
+
 ```bash
-# Option A: Build & launch directly in iOS Simulator
-npx expo run:ios
-
-# Option B: Generate the native Xcode workspace and open it in Xcode
-npx expo prebuild --platform ios
-open ios/*.xcworkspace
-```
-
-### 4. Preview in Browser (Expo Web)
-```bash
-npx expo start --web
-```
-
----
-
-## Tests & Verification
-```bash
-npm test          # Vitest unit tests for settlement, awards & tournament logic
-npm run typecheck # TypeScript strict check (tsc --noEmit)
-npm run export:web # Production Expo Web bundle check
+npm run typecheck   # npx tsc --noEmit
+npm test            # vitest run
+npm run export:web  # npx expo export --platform web
 ```

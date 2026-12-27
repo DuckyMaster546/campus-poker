@@ -9,6 +9,20 @@ import React, {
 } from "react";
 import { createSeedData } from "../data/seedData";
 import {
+  createClientUuid,
+  deletePlayerFromSupabase,
+  fetchSessionByJoinCode,
+  generateJoinCode,
+  isSupabaseConfigured,
+  isUuid,
+  mapRemoteHighlight,
+  normalizeJoinCode,
+  supabase,
+  syncHighlightToSupabase,
+  syncPlayerToSupabase,
+  syncSessionToSupabase,
+} from "../lib/supabase";
+import {
   createDefaultBlindLevels,
   skipBlindLevel,
   tickTournamentSecond,
@@ -21,6 +35,7 @@ import type {
   Highlight,
   HighlightType,
   LedgerMode,
+  PlayerEntry,
   PlayingCard,
   PokerSession,
   ReactionKey,
@@ -58,14 +73,25 @@ interface CreateInviteInput {
   notes: string;
 }
 
+export interface JoinTableResult {
+  ok: boolean;
+  message: string;
+  sessionId?: string;
+  playerId?: string;
+}
+
 interface AppStateContextValue {
   data: AppData;
   isHydrated: boolean;
+  syncMode: "live" | "local";
+  realtimeConnected: boolean;
   setSelectedCampus: (campus: CampusId) => void;
   setActiveSessionId: (sessionId: string) => void;
+  setUserDisplayName: (name: string) => void;
   createSession: (input: CreateSessionInput) => PokerSession;
+  joinTableByCode: (rawCode: string, playerName: string) => Promise<JoinTableResult>;
   toggleSessionStatus: (sessionId: string) => void;
-  addPlayerToSession: (sessionId: string, name: string) => void;
+  addPlayerToSession: (sessionId: string, name: string, joinedViaQr?: boolean) => void;
   removePlayerFromSession: (sessionId: string, playerId: string) => void;
   addRebuyToPlayer: (sessionId: string, playerId: string) => void;
   adjustPlayerBuyInCount: (sessionId: string, playerId: string, delta: 1 | -1) => void;
@@ -101,6 +127,8 @@ function makeId(prefix: string): string {
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData>(() => createSeedData());
   const [isHydrated, setIsHydrated] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const syncMode: "live" | "local" = isSupabaseConfigured ? "live" : "local";
 
   useEffect(() => {
     let mounted = true;
@@ -110,8 +138,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(raw) as AppData;
           if (parsed && Array.isArray(parsed.sessions) && parsed.tournament) {
+            const migratedSessions = parsed.sessions.map((s) => ({
+              ...s,
+              joinCode: s.joinCode ? normalizeJoinCode(s.joinCode) : generateJoinCode(s.campus),
+            }));
             setData({
               ...parsed,
+              sessions: migratedSessions,
               tournament: {
                 ...parsed.tournament,
                 isRunning: false,
@@ -135,6 +168,114 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {});
   }, [data, isHydrated]);
 
+  // Supabase Realtime subscription for the active cloud session
+  useEffect(() => {
+    if (!supabase || !isSupabaseConfigured || !isUuid(data.activeSessionId)) {
+      setRealtimeConnected(false);
+      return;
+    }
+
+    const activeId = data.activeSessionId;
+    const channel = supabase
+      .channel(`table-${activeId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "session_players",
+          filter: `session_id=eq.${activeId}`,
+        },
+        (payload) => {
+          setData((prev) => ({
+            ...prev,
+            sessions: prev.sessions.map((s) => {
+              if (s.id !== activeId) return s;
+              if (payload.eventType === "DELETE") {
+                const deletedId = (payload.old as { id?: string })?.id;
+                return {
+                  ...s,
+                  players: s.players.filter((p) => p.id !== deletedId),
+                };
+              }
+              const row = payload.new as {
+                id: string;
+                display_name: string;
+                buy_ins: number;
+                total_buy_in: number;
+                final_stack: number;
+                joined_via_qr: boolean;
+              };
+              const mapped: PlayerEntry = {
+                id: row.id,
+                name: row.display_name,
+                buyInCount: row.buy_ins,
+                totalBuyIn: row.total_buy_in,
+                finalStack: row.final_stack,
+                joinedViaQr: row.joined_via_qr,
+              };
+              const exists = s.players.some((p) => p.id === mapped.id);
+              return {
+                ...s,
+                players: exists
+                  ? s.players.map((p) => (p.id === mapped.id ? mapped : p))
+                  : [...s.players, mapped],
+              };
+            }),
+          }));
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "sessions",
+          filter: `id=eq.${activeId}`,
+        },
+        (payload) => {
+          const row = payload.new as { status?: string; title?: string; location?: string };
+          setData((prev) => ({
+            ...prev,
+            sessions: prev.sessions.map((s) =>
+              s.id === activeId
+                ? {
+                    ...s,
+                    status: row.status === "completed" ? "completed" : "active",
+                    title: row.title ?? s.title,
+                    location: row.location ?? s.location,
+                  }
+                : s,
+            ),
+          }));
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "highlights",
+          filter: `session_id=eq.${activeId}`,
+        },
+        (payload) => {
+          const incoming = mapRemoteHighlight(payload.new as never);
+          setData((prev) => {
+            if (prev.highlights.some((h) => h.id === incoming.id)) return prev;
+            return { ...prev, highlights: [incoming, ...prev.highlights] };
+          });
+        },
+      )
+      .subscribe((status) => {
+        setRealtimeConnected(status === "SUBSCRIBED");
+      });
+
+    return () => {
+      setRealtimeConnected(false);
+      supabase?.removeChannel(channel).catch(() => {});
+    };
+  }, [data.activeSessionId]);
+
   // Live tournament countdown tick
   useEffect(() => {
     if (!data.tournament.isRunning) return;
@@ -155,15 +296,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setData((prev) => ({ ...prev, activeSessionId: sessionId }));
   }, []);
 
+  const setUserDisplayName = useCallback((name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setData((prev) => ({ ...prev, userDisplayName: trimmed }));
+  }, []);
+
   const createSession = useCallback((input: CreateSessionInput): PokerSession => {
     const cleanBuyIn = Math.max(10, Math.round(input.defaultBuyIn || 1000));
-    const names = input.initialPlayers
-      .map((n) => n.trim())
-      .filter(Boolean);
+    const names = input.initialPlayers.map((n) => n.trim()).filter(Boolean);
     const finalNames = names.length > 0 ? names : ["Daksh", "Guest 1"];
 
     const newSession: PokerSession = {
-      id: makeId("session"),
+      id: createClientUuid(),
+      joinCode: generateJoinCode(input.campus),
       title: input.title.trim() || "Dorm Poker Night",
       campus: input.campus,
       location: input.location.trim() || "Campus Lounge",
@@ -172,7 +318,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       status: "active",
       createdAt: new Date().toISOString(),
       players: finalNames.map((name) => ({
-        id: makeId("player"),
+        id: createClientUuid(),
         name,
         buyInCount: 1,
         totalBuyIn: cleanBuyIn,
@@ -186,43 +332,171 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       activeSessionId: newSession.id,
     }));
 
+    if (isSupabaseConfigured) {
+      syncSessionToSupabase(newSession).catch(() => {});
+    }
+
     return newSession;
   }, []);
 
+  const joinTableByCode = useCallback(
+    async (rawCode: string, rawPlayerName: string): Promise<JoinTableResult> => {
+      const code = normalizeJoinCode(rawCode);
+      const playerName = rawPlayerName.trim();
+      if (code.length !== 6) {
+        return { ok: false, message: "Enter a 6-character table code (e.g. UCL-482)." };
+      }
+      if (!playerName) {
+        return { ok: false, message: "Enter your display name to take a seat." };
+      }
+
+      // 1. Check local sessions first
+      const localMatch = data.sessions.find(
+        (s) => normalizeJoinCode(s.joinCode) === code,
+      );
+      if (localMatch) {
+        const existingPlayer = localMatch.players.find(
+          (p) => p.name.toLowerCase() === playerName.toLowerCase(),
+        );
+        const newPlayer: PlayerEntry = existingPlayer ?? {
+          id: createClientUuid(),
+          name: playerName,
+          buyInCount: 1,
+          totalBuyIn: localMatch.defaultBuyIn,
+          finalStack: localMatch.defaultBuyIn,
+          joinedViaQr: true,
+        };
+
+        setData((prev) => ({
+          ...prev,
+          activeSessionId: localMatch.id,
+          userDisplayName: playerName,
+          sessions: prev.sessions.map((s) =>
+            s.id === localMatch.id && !existingPlayer
+              ? { ...s, players: [...s.players, newPlayer] }
+              : s,
+          ),
+        }));
+
+        if (!existingPlayer && isSupabaseConfigured) {
+          syncPlayerToSupabase(localMatch.id, newPlayer).catch(() => {});
+        }
+
+        return {
+          ok: true,
+          message: existingPlayer
+            ? `Rejoined ${localMatch.title} as ${existingPlayer.name}.`
+            : `Joined ${localMatch.title} as ${playerName}!`,
+          sessionId: localMatch.id,
+          playerId: newPlayer.id,
+        };
+      }
+
+      // 2. Check Supabase cloud tables if configured
+      if (isSupabaseConfigured) {
+        const remote = await fetchSessionByJoinCode(code);
+        if (remote) {
+          const existingPlayer = remote.session.players.find(
+            (p) => p.name.toLowerCase() === playerName.toLowerCase(),
+          );
+          const newPlayer: PlayerEntry = existingPlayer ?? {
+            id: createClientUuid(),
+            name: playerName,
+            buyInCount: 1,
+            totalBuyIn: remote.session.defaultBuyIn,
+            finalStack: remote.session.defaultBuyIn,
+            joinedViaQr: true,
+          };
+
+          const hydratedSession: PokerSession = existingPlayer
+            ? remote.session
+            : {
+                ...remote.session,
+                players: [...remote.session.players, newPlayer],
+              };
+
+          setData((prev) => {
+            const otherSessions = prev.sessions.filter((s) => s.id !== hydratedSession.id);
+            const existingHlIds = new Set(prev.highlights.map((h) => h.id));
+            const mergedHighlights = [
+              ...remote.highlights.filter((h) => !existingHlIds.has(h.id)),
+              ...prev.highlights,
+            ];
+            return {
+              ...prev,
+              activeSessionId: hydratedSession.id,
+              userDisplayName: playerName,
+              sessions: [hydratedSession, ...otherSessions],
+              highlights: mergedHighlights,
+            };
+          });
+
+          if (!existingPlayer) {
+            syncPlayerToSupabase(hydratedSession.id, newPlayer).catch(() => {});
+          }
+
+          return {
+            ok: true,
+            message: `Joined live table "${hydratedSession.title}" as ${playerName}!`,
+            sessionId: hydratedSession.id,
+            playerId: newPlayer.id,
+          };
+        }
+      }
+
+      return {
+        ok: false,
+        message: isSupabaseConfigured
+          ? `No active table found for code ${code}. Double-check with the host.`
+          : `No local table matches ${code}. Try UCL-482 or connect Supabase for cross-device sync.`,
+      };
+    },
+    [data.sessions],
+  );
+
   const toggleSessionStatus = useCallback((sessionId: string) => {
-    setData((prev) => ({
-      ...prev,
-      sessions: prev.sessions.map((s) =>
+    setData((prev) => {
+      const nextSessions = prev.sessions.map((s) =>
         s.id === sessionId
-          ? { ...s, status: s.status === "active" ? "completed" : "active" }
+          ? { ...s, status: (s.status === "active" ? "completed" : "active") as "active" | "completed" }
           : s,
-      ),
-    }));
+      );
+      const updated = nextSessions.find((s) => s.id === sessionId);
+      if (updated && isSupabaseConfigured) {
+        syncSessionToSupabase(updated).catch(() => {});
+      }
+      return { ...prev, sessions: nextSessions };
+    });
   }, []);
 
-  const addPlayerToSession = useCallback((sessionId: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setData((prev) => ({
-      ...prev,
-      sessions: prev.sessions.map((s) => {
-        if (s.id !== sessionId) return s;
-        return {
-          ...s,
-          players: [
-            ...s.players,
-            {
-              id: makeId("player"),
-              name: trimmed,
-              buyInCount: 1,
-              totalBuyIn: s.defaultBuyIn,
-              finalStack: s.defaultBuyIn,
-            },
-          ],
-        };
-      }),
-    }));
-  }, []);
+  const addPlayerToSession = useCallback(
+    (sessionId: string, name: string, joinedViaQr = false) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setData((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => {
+          if (s.id !== sessionId) return s;
+          const newPlayer: PlayerEntry = {
+            id: createClientUuid(),
+            name: trimmed,
+            buyInCount: 1,
+            totalBuyIn: s.defaultBuyIn,
+            finalStack: s.defaultBuyIn,
+            joinedViaQr,
+          };
+          if (isSupabaseConfigured) {
+            syncPlayerToSupabase(sessionId, newPlayer).catch(() => {});
+          }
+          return {
+            ...s,
+            players: [...s.players, newPlayer],
+          };
+        }),
+      }));
+    },
+    [],
+  );
 
   const removePlayerFromSession = useCallback((sessionId: string, playerId: string) => {
     setData((prev) => ({
@@ -233,6 +507,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           : s,
       ),
     }));
+    if (isSupabaseConfigured) {
+      deletePlayerFromSupabase(playerId).catch(() => {});
+    }
   }, []);
 
   const adjustPlayerBuyInCount = useCallback(
@@ -247,11 +524,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               if (p.id !== playerId) return p;
               const nextCount = Math.max(1, p.buyInCount + delta);
               const diff = nextCount - p.buyInCount;
-              return {
+              const updated: PlayerEntry = {
                 ...p,
                 buyInCount: nextCount,
                 totalBuyIn: Math.max(0, p.totalBuyIn + diff * s.defaultBuyIn),
               };
+              if (isSupabaseConfigured) {
+                syncPlayerToSupabase(sessionId, updated).catch(() => {});
+              }
+              return updated;
             }),
           };
         }),
@@ -276,9 +557,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           if (s.id !== sessionId) return s;
           return {
             ...s,
-            players: s.players.map((p) =>
-              p.id === playerId ? { ...p, finalStack: safeStack } : p,
-            ),
+            players: s.players.map((p) => {
+              if (p.id !== playerId) return p;
+              const updated = { ...p, finalStack: safeStack };
+              if (isSupabaseConfigured) {
+                syncPlayerToSupabase(sessionId, updated).catch(() => {});
+              }
+              return updated;
+            }),
           };
         }),
       }));
@@ -288,7 +574,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const addHighlight = useCallback((input: AddHighlightInput): Highlight => {
     const newHighlight: Highlight = {
-      id: makeId("hl"),
+      id: createClientUuid(),
       sessionId: input.sessionId,
       campus: input.campus,
       type: input.type,
@@ -306,6 +592,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       highlights: [newHighlight, ...prev.highlights],
     }));
 
+    if (isSupabaseConfigured) {
+      syncHighlightToSupabase(newHighlight).catch(() => {});
+    }
+
     return newHighlight;
   }, []);
 
@@ -316,7 +606,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         highlights: prev.highlights.map((h) => {
           if (h.id !== highlightId) return h;
           const already = Boolean(h.userReacted?.[reaction]);
-          return {
+          const updated: Highlight = {
             ...h,
             reactions: {
               ...h.reactions,
@@ -327,6 +617,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               [reaction]: !already,
             },
           };
+          if (isSupabaseConfigured) {
+            syncHighlightToSupabase(updated).catch(() => {});
+          }
+          return updated;
         }),
       }));
     },
@@ -367,7 +661,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
           if (inv.userStatus === "going") {
             const nextRsvps = inv.rsvps.filter((n) => n !== me);
-            // Promote first person on waitlist if seat opens
             const nextWaitlist = [...inv.waitlist];
             if (nextRsvps.length < inv.maxSeats && nextWaitlist.length > 0) {
               const promoted = nextWaitlist.shift()!;
@@ -389,7 +682,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             };
           }
 
-          // Currently "none" -> join seat if open, else waitlist
           if (inv.rsvps.length < inv.maxSeats) {
             return {
               ...inv,
@@ -605,9 +897,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     () => ({
       data,
       isHydrated,
+      syncMode,
+      realtimeConnected,
       setSelectedCampus,
       setActiveSessionId,
+      setUserDisplayName,
       createSession,
+      joinTableByCode,
       toggleSessionStatus,
       addPlayerToSession,
       removePlayerFromSession,
@@ -633,9 +929,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [
       data,
       isHydrated,
+      syncMode,
+      realtimeConnected,
       setSelectedCampus,
       setActiveSessionId,
+      setUserDisplayName,
       createSession,
+      joinTableByCode,
       toggleSessionStatus,
       addPlayerToSession,
       removePlayerFromSession,

@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { CardBadge } from "../components/CardBadge";
 import { RecapCardModal } from "../components/RecapCardModal";
+import { ReelsHudModal } from "../components/ReelsHudModal";
 import { SectionTitle, StatusBanner } from "../components/UIPrimitives";
 import {
   computeCampusLeaderboards,
@@ -18,7 +19,7 @@ import {
 import { computeGreedySettlement, formatUnits } from "../lib/settlement";
 import { useAppState } from "../state/AppStateContext";
 import { CAMPUS_IDS, CAMPUS_META, COLORS } from "../theme";
-import type { PokerSession, ReactionKey } from "../types";
+import type { Highlight, PokerSession, ReactionKey } from "../types";
 
 type BoardTab = "heater" | "atm" | "highlights";
 
@@ -38,6 +39,7 @@ export function CampusScreen() {
 
   const [boardTab, setBoardTab] = useState<BoardTab>("heater");
   const [recapSession, setRecapSession] = useState<PokerSession | null>(null);
+  const [reelsHighlight, setReelsHighlight] = useState<Highlight | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const selectedCampus = data.selectedCampus;
@@ -323,11 +325,20 @@ export function CampusScreen() {
                       );
                     })}
                   </View>
-                  {h.potSize ? (
-                    <Text style={styles.potTag}>
-                      Pot {h.potSize.toLocaleString("en-US")}
-                    </Text>
-                  ) : null}
+                  <View style={styles.feedFooterRight}>
+                    {h.potSize ? (
+                      <Text style={styles.potTag}>
+                        Pot {h.potSize.toLocaleString("en-US")}
+                      </Text>
+                    ) : null}
+                    <Pressable
+                      onPress={() => setReelsHighlight(h)}
+                      style={styles.reelsBtn}
+                    >
+                      <Ionicons name="videocam-outline" size={13} color={COLORS.violet} />
+                      <Text style={styles.reelsBtnText}>Reels HUD</Text>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             ))}
@@ -381,6 +392,12 @@ export function CampusScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      <ReelsHudModal
+        visible={Boolean(reelsHighlight)}
+        highlight={reelsHighlight}
+        onClose={() => setReelsHighlight(null)}
+      />
 
       {recapSession ? (
         <RecapCardModal
@@ -657,6 +674,27 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12,
     fontWeight: "700",
+  },
+  feedFooterRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  reelsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.violetSoft,
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.4)",
+  },
+  reelsBtnText: {
+    color: COLORS.violet,
+    fontSize: 11,
+    fontWeight: "800",
   },
   potTag: {
     color: COLORS.textMuted,

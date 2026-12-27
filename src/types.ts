@@ -46,6 +46,8 @@ export interface PlayerEntry {
   totalBuyIn: number;
   /** Final stack at cashout or current stack count */
   finalStack: number;
+  /** True when the player joined via Table QR / Join Code */
+  joinedViaQr?: boolean;
 }
 
 export interface Highlight {
@@ -64,6 +66,7 @@ export interface Highlight {
 
 export interface PokerSession {
   id: string;
+  joinCode: string;
   title: string;
   campus: CampusId;
   location: string;

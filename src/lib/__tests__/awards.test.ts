@@ -10,6 +10,7 @@ import type { Highlight, PokerSession } from "../../types";
 const sampleSessions: PokerSession[] = [
   {
     id: "s-ucla-1",
+    joinCode: "UCL101",
     title: "Westwood Friday",
     campus: "ucla",
     location: "De Neve Lounge",
@@ -24,6 +25,7 @@ const sampleSessions: PokerSession[] = [
   },
   {
     id: "s-usc-1",
+    joinCode: "UCL101",
     title: "Trojan Turbo",
     campus: "usc",
     location: "USC Village",
