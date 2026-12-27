@@ -1,0 +1,68 @@
+export const COLORS = {
+  bg: "#0A0F14",
+  surface: "#121A22",
+  surfaceElevated: "#18232E",
+  surfaceSubtle: "#0E151C",
+  border: "#223140",
+  borderBright: "#2F4559",
+  emerald: "#10B981",
+  emeraldDark: "#065F46",
+  emeraldSoft: "rgba(16, 185, 129, 0.14)",
+  felt: "#0C3B2E",
+  gold: "#F59E0B",
+  goldSoft: "rgba(245, 158, 11, 0.15)",
+  crimson: "#EF4444",
+  crimsonSoft: "rgba(239, 68, 68, 0.14)",
+  sky: "#38BDF8",
+  skySoft: "rgba(56, 189, 248, 0.14)",
+  violet: "#A78BFA",
+  violetSoft: "rgba(167, 139, 250, 0.14)",
+  text: "#F8FAFC",
+  textSecondary: "#94A3B8",
+  textMuted: "#64748B",
+  cardWhite: "#F8FAFC",
+  suitRed: "#DC2626",
+  suitBlack: "#0F172A",
+} as const;
+
+export const CAMPUS_META = {
+  ucla: {
+    id: "ucla",
+    name: "UCLA",
+    fullName: "UC Los Angeles",
+    mascot: "Bruins",
+    accent: "#38BDF8",
+    secondary: "#F59E0B",
+    badgeBg: "rgba(56, 189, 248, 0.16)",
+  },
+  usc: {
+    id: "usc",
+    name: "USC",
+    fullName: "Univ. of Southern California",
+    mascot: "Trojans",
+    accent: "#EF4444",
+    secondary: "#F59E0B",
+    badgeBg: "rgba(239, 68, 68, 0.16)",
+  },
+  berkeley: {
+    id: "berkeley",
+    name: "UC Berkeley",
+    fullName: "UC Berkeley",
+    mascot: "Golden Bears",
+    accent: "#F59E0B",
+    secondary: "#3B82F6",
+    badgeBg: "rgba(245, 158, 11, 0.16)",
+  },
+  stanford: {
+    id: "stanford",
+    name: "Stanford",
+    fullName: "Stanford University",
+    mascot: "Cardinal",
+    accent: "#F87171",
+    secondary: "#F8FAFC",
+    badgeBg: "rgba(248, 113, 113, 0.16)",
+  },
+} as const;
+
+export type CampusId = keyof typeof CAMPUS_META;
+export const CAMPUS_IDS: CampusId[] = ["ucla", "usc", "berkeley", "stanford"];

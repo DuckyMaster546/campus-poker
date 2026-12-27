@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Campus Poker",
+    "slug": "campus-poker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0A0F14",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.campuspoker.app"
+    },
+    "android": {
+      "package": "com.campuspoker.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0A0F14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
