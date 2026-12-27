@@ -308,7 +308,7 @@ export async function updateHandClipUrlInSupabase(
   }
 }
 
-export async function invokeAnalyzeHandEdge(payload: {
+export interface AnalyzeHandPayload {
   tableTitle: string;
   transcript?: string;
   boardCards: PlayingCard[];
@@ -319,16 +319,44 @@ export async function invokeAnalyzeHandEdge(payload: {
     handRank: string;
   }[];
   winnerName: string;
-  winnerUniversity: CampusId;
+  winnerUniversity: CampusId | "";
   winnerHandRank: string;
-}): Promise<{ aiSummary: string; source?: string } | null> {
+  /** Public Supabase Storage URL of the table clip (Gemini native video path). */
+  videoUrl?: string;
+  /** Up to 6 base64 JPEG data URLs sampled from the clip. */
+  frameImages?: string[];
+  seatedPlayers?: string[];
+  /** Ask the function to run video/frame vision. */
+  vision?: boolean;
+}
+
+export interface AnalyzeHandResponse {
+  aiSummary: string;
+  source?: string;
+  mode?: string;
+  visionUsed?: boolean;
+  boardCards?: unknown;
+  foldedPlayers?: unknown;
+  potEstimate?: unknown;
+  actionLog?: unknown;
+  confidence?: unknown;
+  visionNotes?: unknown;
+}
+
+export async function invokeAnalyzeHandEdge(
+  payload: AnalyzeHandPayload,
+): Promise<AnalyzeHandResponse | null> {
   if (!supabase) return null;
   try {
     const { data, error } = await supabase.functions.invoke("analyze-hand", {
       body: payload,
     });
-    if (error || !data?.aiSummary) return null;
-    return { aiSummary: String(data.aiSummary), source: data.source };
+    if (error || !data || typeof data !== "object") return null;
+    return {
+      ...(data as AnalyzeHandResponse),
+      aiSummary: typeof data.aiSummary === "string" ? data.aiSummary : "",
+      source: data.source,
+    };
   } catch {
     return null;
   }

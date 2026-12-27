@@ -373,6 +373,18 @@ export function BroadcastClipModal({
                   ]}
                 >
                   <Text style={styles.summaryText}>{liveHand.aiSummary}</Text>
+                  {liveHand.actionLog && liveHand.actionLog.length > 0 ? (
+                    <View style={styles.clipActionLog}>
+                      {liveHand.actionLog.slice(0, 3).map((line, i) => (
+                        <View key={`${liveHand.id}-clip-action-${i}`} style={styles.clipActionRow}>
+                          <View style={styles.clipActionDot} />
+                          <Text style={styles.clipActionText} numberOfLines={1}>
+                            {line}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
 
                 <Text style={styles.watermark}>
@@ -701,6 +713,27 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     fontSize: 14,
     lineHeight: 20,
+  },
+  clipActionLog: {
+    marginTop: 8,
+    gap: 3,
+  },
+  clipActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  clipActionDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: COLORS.systemBlue,
+  },
+  clipActionText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
+    fontSize: 12,
+    flex: 1,
   },
   watermark: {
     fontFamily: FONT_FAMILY,

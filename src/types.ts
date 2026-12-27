@@ -70,6 +70,8 @@ export interface RevealedPlayerHand {
   handRank: string;
   detail: string;
   isWinner: boolean;
+  /** True when the player folded (detected by AI vision or marked by the host). */
+  folded?: boolean;
 }
 
 export interface LoggedHand {
@@ -86,6 +88,12 @@ export interface LoggedHand {
   winnerUniversity: CampusId;
   winnerHandRank: string;
   aiSummary: string;
+  /** AI vision play-by-play highlights from the table clip. */
+  actionLog?: string[];
+  /** AI vision pot estimate, e.g. "~450 chips". */
+  potEstimate?: string;
+  /** True when the board/action came from AI video vision. */
+  visionUsed?: boolean;
   clipUri?: string;
   clipMediaType?: ClipMediaType;
   reactions: {

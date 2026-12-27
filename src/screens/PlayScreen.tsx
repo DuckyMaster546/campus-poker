@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -15,8 +16,19 @@ import { CardPicker, HiddenCardBack } from "../components/CardBadge";
 import { QrCodeModal } from "../components/QrCodeModal";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { UniversityBadge } from "../components/UniversityBadge";
-import { dealRandomBoard } from "../lib/pokerEvaluator";
-import { formatJoinCode } from "../lib/supabase";
+import { formatCard } from "../lib/pokerEvaluator";
+import {
+  formatJoinCode,
+  invokeAnalyzeHandEdge,
+  isSupabaseConfigured,
+} from "../lib/supabase";
+import { extractVideoFrames } from "../lib/videoFrames";
+import { isPlayableClipUri, uploadTableClip } from "../lib/videoStorage";
+import {
+  normalizeVisionResponse,
+  visionBadgeLabel,
+  type VisionAnalysis,
+} from "../lib/visionParser";
 import { DEFAULT_BLIND_LEVELS, formatClock } from "../lib/tournament";
 import { useAppState } from "../state/AppStateContext";
 import { COLORS, FONT_FAMILY, SPACING, TYPE } from "../theme";
@@ -26,6 +38,73 @@ import type {
   TableMode,
   TableVisibility,
 } from "../types";
+
+function VisionSummaryCard({
+  vision,
+  liveConfigured,
+}: {
+  vision: VisionAnalysis;
+  liveConfigured: boolean;
+}) {
+  const label = visionBadgeLabel(vision, liveConfigured);
+  const tone = vision.visionUsed
+    ? vision.confidence === "high"
+      ? COLORS.systemGreen
+      : vision.confidence === "medium"
+        ? COLORS.systemBlue
+        : COLORS.systemOrange
+    : COLORS.labelSecondary;
+  const tint = vision.visionUsed
+    ? vision.confidence === "high"
+      ? COLORS.systemGreenTint
+      : vision.confidence === "medium"
+        ? COLORS.systemBlueTint
+        : COLORS.systemOrangeTint
+    : COLORS.fillTertiary;
+  return (
+    <View style={styles.visionCard}>
+      <View style={[styles.visionPill, { backgroundColor: tint }]}>
+        <Ionicons
+          name={vision.visionUsed ? "eye" : "eye-off-outline"}
+          size={13}
+          color={tone}
+        />
+        <Text style={[styles.visionPillText, { color: tone }]}>{label}</Text>
+      </View>
+      {vision.visionUsed ? (
+        <Text style={styles.visionDetailText}>
+          {vision.boardCards.length > 0
+            ? `Detected board: ${vision.boardCards.map(formatCard).join("  ")}`
+            : "No board cards clearly visible — tap cards below to enter them."}
+          {vision.potEstimate ? ` · Pot ${vision.potEstimate}` : ""}
+        </Text>
+      ) : null}
+      {vision.visionNotes ? (
+        <Text style={styles.visionDetailText}>{vision.visionNotes}</Text>
+      ) : null}
+      {vision.actionLog.length > 0 ? (
+        <View style={{ gap: 4 }}>
+          {vision.actionLog.map((line, i) => (
+            <View key={`${line}-${i}`} style={styles.actionLogRow}>
+              <View style={styles.actionLogDot} />
+              <Text style={styles.actionLogText}>{line}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {vision.foldedPlayers.length > 0 ? (
+        <Text style={styles.visionDetailText}>
+          Folded: {vision.foldedPlayers.join(", ")}
+        </Text>
+      ) : null}
+      {vision.visionUsed && vision.boardCards.length > 0 ? (
+        <Text style={styles.visionHintText}>
+          Tap a board card below to remove it, then pick the correct one.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 export function PlayScreen() {
   const {
@@ -81,6 +160,15 @@ export function PlayScreen() {
   const [draftCards, setDraftCards] = useState<PlayingCard[]>([]);
   const [hideCards, setHideCards] = useState(false);
   const [lockedToast, setLockedToast] = useState(false);
+
+  // AI video vision state
+  const [analyzing, setAnalyzing] = useState(false);
+  const [vision, setVision] = useState<VisionAnalysis | null>(null);
+  const [visionClipUri, setVisionClipUri] = useState<string | null>(null);
+  const [foldedPlayers, setFoldedPlayers] = useState<string[]>([]);
+  const [clipCloudUrl, setClipCloudUrl] = useState<string | null>(null);
+  const [clipUploading, setClipUploading] = useState(false);
+  const uploadKeyRef = useRef<string | null>(null);
 
   // Sync draft hole cards when seat changes
   useEffect(() => {
@@ -200,23 +288,200 @@ export function PlayScreen() {
     }
   };
 
+  const activeClipUri = activeTable?.activeClipUri;
+  const hasRealClip = isPlayableClipUri(activeClipUri);
+  const visionMatchesClip = Boolean(vision && visionClipUri === (activeClipUri ?? null));
+
+  // Reset AI vision results when the table clip changes or the hand advances.
+  useEffect(() => {
+    if (visionClipUri !== null && visionClipUri !== (activeClipUri ?? null)) {
+      setVision(null);
+      setVisionClipUri(null);
+      setFoldedPlayers([]);
+    }
+  }, [activeClipUri, visionClipUri]);
+
+  // Kick off the cloud upload as soon as a clip is captured (Live Sync only),
+  // so Gemini can watch the full video (with audio) from Supabase Storage.
+  useEffect(() => {
+    if (!activeTable || !activeClipUri || !isPlayableClipUri(activeClipUri)) {
+      setClipCloudUrl(null);
+      return;
+    }
+    if (activeClipUri.startsWith("http")) {
+      setClipCloudUrl(activeClipUri);
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setClipCloudUrl(null);
+      return;
+    }
+    const key = `${activeTable.id}:${activeTable.handNumber}:${activeClipUri}`;
+    if (uploadKeyRef.current === key) return;
+    uploadKeyRef.current = key;
+    let cancelled = false;
+    setClipUploading(true);
+    uploadTableClip({
+      localUri: activeClipUri,
+      sessionId: activeTable.id,
+      handId: `hand-${activeTable.handNumber}-clip`,
+      mimeType: activeTable.activeClipMimeType,
+    })
+      .then((res) => {
+        if (!cancelled) setClipCloudUrl(res.uploadedToCloud ? res.publicUrl : null);
+      })
+      .catch(() => {
+        if (!cancelled) setClipCloudUrl(null);
+      })
+      .finally(() => {
+        if (!cancelled) setClipUploading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTable?.id, activeTable?.handNumber, activeClipUri]);
+
+  const runVisionAnalysis = async (): Promise<VisionAnalysis | null> => {
+    if (!activeTable || analyzing) return vision;
+    const clipUri = activeTable.activeClipUri;
+    setAnalyzing(true);
+    try {
+      const lockedHoleCards = activeTable.seats.flatMap((s) => s.holeCards);
+      const seatedNames = activeTable.seats.map((s) => s.name);
+      const locked = activeTable.seats.filter((s) => s.locked && s.holeCards.length === 2);
+
+      let result: VisionAnalysis;
+      if (!isSupabaseConfigured) {
+        result = normalizeVisionResponse(
+          { mode: "demo", visionUsed: false },
+          { lockedHoleCards, seatedNames },
+        );
+      } else {
+        let videoUrl = clipCloudUrl ?? undefined;
+        if (!videoUrl && clipUri && isPlayableClipUri(clipUri) && !clipUri.startsWith("http")) {
+          try {
+            const up = await uploadTableClip({
+              localUri: clipUri,
+              sessionId: activeTable.id,
+              handId: `hand-${activeTable.handNumber}-clip`,
+              mimeType: activeTable.activeClipMimeType,
+            });
+            if (up.uploadedToCloud) {
+              videoUrl = up.publicUrl;
+              setClipCloudUrl(up.publicUrl);
+            }
+          } catch {
+            // frames only
+          }
+        }
+        const frameImages = await extractVideoFrames(clipUri, {
+          durationSec: activeTable.activeClipDurationSec,
+          mimeType: activeTable.activeClipMimeType,
+        });
+        const res = await invokeAnalyzeHandEdge({
+          tableTitle: activeTable.title,
+          boardCards: [],
+          players: locked.map((s) => ({
+            name: s.name,
+            university: s.university,
+            cards: s.holeCards,
+            handRank: "",
+          })),
+          seatedPlayers: seatedNames,
+          winnerName: "",
+          winnerUniversity: "",
+          winnerHandRank: "",
+          videoUrl,
+          frameImages,
+          vision: true,
+        });
+        result = normalizeVisionResponse(
+          res ?? { mode: "fallback", visionUsed: false },
+          { lockedHoleCards, seatedNames },
+        );
+        if (!res) {
+          result.visionNotes = "Couldn't reach the AI service — enter the board manually.";
+        }
+      }
+      setVision(result);
+      setVisionClipUri(clipUri ?? null);
+      setFoldedPlayers(result.foldedPlayers);
+      if (result.boardCards.length > 0) {
+        setBoardCards(result.boardCards);
+      }
+      return result;
+    } catch {
+      const fallback = normalizeVisionResponse(
+        { mode: "fallback", visionUsed: false },
+        {},
+      );
+      fallback.visionNotes = "Video analysis failed — enter the board manually.";
+      setVision(fallback);
+      setVisionClipUri(activeTable.activeClipUri ?? null);
+      return fallback;
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   const openRevealModal = () => {
-    setBoardCards([]);
+    if (!(vision && visionClipUri === (activeTable?.activeClipUri ?? null))) {
+      setBoardCards([]);
+      setFoldedPlayers([]);
+    }
     setHandNote("");
     setRevealOpen(true);
   };
 
-  const handleAiAutoBoard = () => {
-    const used = (activeTable?.seats ?? []).flatMap((s) => s.holeCards);
-    setBoardCards(dealRandomBoard(used));
+  const handleEndHand = async () => {
+    const clipAttached = Boolean(activeTable?.activeClipUri);
+    const alreadyAnalyzed = Boolean(
+      vision && visionClipUri === (activeTable?.activeClipUri ?? null),
+    );
+    if (clipAttached && !alreadyAnalyzed) {
+      await runVisionAnalysis();
+    }
+    openRevealModal();
   };
 
+  const handleAnalyzePress = async () => {
+    const result = await runVisionAnalysis();
+    if (result) {
+      setHandNote("");
+      setRevealOpen(true);
+    }
+  };
+
+  const toggleFolded = (name: string) => {
+    setFoldedPlayers((prev) =>
+      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name],
+    );
+  };
+
+  const lockedSeats = (activeTable?.seats ?? []).filter(
+    (s) => s.locked && s.holeCards.length === 2,
+  );
+  const foldedLockedCount = lockedSeats.filter((s) => foldedPlayers.includes(s.name)).length;
+  const wonByFold =
+    lockedSeats.length - foldedLockedCount === 1 && foldedLockedCount > 0;
+  const canReveal = (boardCards.length === 5 || wonByFold) && !revealing && !analyzing;
+
   const handleConfirmReveal = async () => {
-    if (boardCards.length !== 5 || revealing) return;
+    if (!canReveal) return;
     setRevealing(true);
-    const logged = await revealHandAndLog(boardCards, handNote);
+    const useVision = Boolean(vision && visionClipUri === (activeTable?.activeClipUri ?? null));
+    const logged = await revealHandAndLog(boardCards, handNote, {
+      foldedPlayers,
+      actionLog: useVision ? vision?.actionLog : undefined,
+      potEstimate: useVision ? vision?.potEstimate : undefined,
+      aiSummary: useVision && vision?.visionUsed ? vision.aiSummary : undefined,
+      visionUsed: useVision ? vision?.visionUsed : undefined,
+    });
     setRevealing(false);
     setRevealOpen(false);
+    setVision(null);
+    setVisionClipUri(null);
+    setFoldedPlayers([]);
     if (logged) {
       setRevealedClip(logged);
     }
@@ -456,6 +721,68 @@ export function PlayScreen() {
             </View>
           </View>
 
+          {/* AI Video Vision */}
+          {activeTable.activeClipUri ? (
+            <View style={styles.sectionBlock}>
+              <Pressable
+                onPress={handleAnalyzePress}
+                disabled={analyzing}
+                accessibilityRole="button"
+                accessibilityLabel="Analyze Video with AI"
+                style={({ pressed }) => [
+                  styles.analyzeBtn,
+                  pressed && { opacity: 0.85 },
+                  analyzing && { opacity: 0.7 },
+                ]}
+              >
+                {analyzing ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+                )}
+                <Text style={styles.primaryCtaText}>
+                  {analyzing
+                    ? "Watching table video & reading board..."
+                    : visionMatchesClip
+                      ? "Re-Analyze Video with AI"
+                      : "Analyze Video with AI"}
+                </Text>
+              </Pressable>
+              <View style={styles.visionStatusRow}>
+                <Ionicons
+                  name={
+                    clipUploading
+                      ? "cloud-upload-outline"
+                      : clipCloudUrl
+                        ? "cloud-done-outline"
+                        : hasRealClip
+                          ? "phone-portrait-outline"
+                          : "videocam-outline"
+                  }
+                  size={14}
+                  color={COLORS.labelSecondary}
+                />
+                <Text style={styles.visionStatusText}>
+                  {clipUploading
+                    ? "Uploading clip to Live Sync…"
+                    : clipCloudUrl
+                      ? "Clip uploaded · AI can watch the full video + audio"
+                      : hasRealClip
+                        ? isSupabaseConfigured
+                          ? "Clip stays on this device · AI reads sampled frames"
+                          : "Local clip · Demo Mode"
+                        : "Simulated clip · record or upload a real video for AI vision"}
+                </Text>
+              </View>
+              {visionMatchesClip && vision ? (
+                <VisionSummaryCard
+                  vision={vision}
+                  liveConfigured={isSupabaseConfigured}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
           {/* Seated Players — iOS Inset Grouped List */}
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
@@ -509,16 +836,22 @@ export function PlayScreen() {
         {/* Bottom Primary CTA */}
         <View style={styles.bottomBar}>
           <Pressable
-            onPress={openRevealModal}
-            disabled={lockedCount === 0}
+            onPress={handleEndHand}
+            disabled={lockedCount === 0 || analyzing}
             style={({ pressed }) => [
               styles.primaryCta,
               lockedCount === 0 && { opacity: 0.4 },
               pressed && lockedCount > 0 && { opacity: 0.85 },
             ]}
           >
-            <Ionicons name="trophy-outline" size={19} color="#FFFFFF" />
-            <Text style={styles.primaryCtaText}>End Hand & Reveal Winner</Text>
+            {analyzing ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Ionicons name="trophy-outline" size={19} color="#FFFFFF" />
+            )}
+            <Text style={styles.primaryCtaText}>
+              {analyzing ? "Watching table video & reading board..." : "End Hand & Reveal Winner"}
+            </Text>
           </Pressable>
         </View>
 
@@ -555,22 +888,38 @@ export function PlayScreen() {
                 contentContainerStyle={styles.sheetBody}
                 showsVerticalScrollIndicator={false}
               >
-                <Pressable
-                  onPress={handleAiAutoBoard}
-                  style={({ pressed }) => [
-                    styles.tintedBtn,
-                    pressed && { opacity: 0.75 },
-                  ]}
-                >
-                  <Ionicons
-                    name="sparkles-outline"
-                    size={17}
-                    color={COLORS.systemBlue}
+                {analyzing ? (
+                  <View style={styles.visionLoadingRow}>
+                    <ActivityIndicator color={COLORS.systemBlue} size="small" />
+                    <Text style={styles.visionLoadingText}>
+                      Watching table video & reading board...
+                    </Text>
+                  </View>
+                ) : activeTable.activeClipUri ? (
+                  <Pressable
+                    onPress={runVisionAnalysis}
+                    style={({ pressed }) => [
+                      styles.tintedBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <Ionicons
+                      name="sparkles-outline"
+                      size={17}
+                      color={COLORS.systemBlue}
+                    />
+                    <Text style={styles.tintedBtnText}>
+                      {visionMatchesClip ? "Re-Analyze Video with AI" : "Analyze Video with AI"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {visionMatchesClip && vision ? (
+                  <VisionSummaryCard
+                    vision={vision}
+                    liveConfigured={isSupabaseConfigured}
                   />
-                  <Text style={styles.tintedBtnText}>
-                    AI Auto-Detect Board from Table Cam
-                  </Text>
-                </Pressable>
+                ) : null}
 
                 <CardPicker
                   cards={boardCards}
@@ -578,6 +927,69 @@ export function PlayScreen() {
                   disabledCards={usedHoleCards}
                   onChange={setBoardCards}
                 />
+
+                {/* Folded players — tap to toggle override */}
+                {lockedSeats.length > 1 ? (
+                  <View style={styles.sectionBlock}>
+                    <Text style={styles.sectionHeader}>
+                      FOLDED PLAYERS · TAP TO TOGGLE
+                    </Text>
+                    <View style={styles.groupedCard}>
+                      {lockedSeats.map((seat, idx) => {
+                        const folded = foldedPlayers.includes(seat.name);
+                        return (
+                          <React.Fragment key={seat.id}>
+                            {idx > 0 ? <View style={styles.insetDivider} /> : null}
+                            <Pressable
+                              onPress={() => toggleFolded(seat.name)}
+                              accessibilityRole="switch"
+                              accessibilityState={{ checked: folded }}
+                              style={({ pressed }) => [
+                                styles.seatRow,
+                                pressed && { opacity: 0.7 },
+                              ]}
+                            >
+                              <View style={styles.seatLeft}>
+                                <Text
+                                  style={[
+                                    styles.seatName,
+                                    folded && {
+                                      color: COLORS.labelSecondary,
+                                      textDecorationLine: "line-through",
+                                    },
+                                  ]}
+                                >
+                                  {seat.name}
+                                </Text>
+                                <UniversityBadge campus={seat.university} size="xs" />
+                              </View>
+                              <View
+                                style={[
+                                  styles.foldPill,
+                                  folded && styles.foldPillActive,
+                                ]}
+                              >
+                                <Ionicons
+                                  name={folded ? "close-circle" : "ellipse-outline"}
+                                  size={14}
+                                  color={folded ? COLORS.systemRed : COLORS.labelSecondary}
+                                />
+                                <Text
+                                  style={[
+                                    styles.foldPillText,
+                                    folded && { color: COLORS.systemRed },
+                                  ]}
+                                >
+                                  {folded ? "Folded" : "In Hand"}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          </React.Fragment>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
 
                 <TextInput
                   value={handNote}
@@ -589,19 +1001,19 @@ export function PlayScreen() {
 
                 <Pressable
                   onPress={handleConfirmReveal}
-                  disabled={boardCards.length !== 5 || revealing}
+                  disabled={!canReveal}
                   style={({ pressed }) => [
                     styles.primaryCta,
-                    (boardCards.length !== 5 || revealing) && { opacity: 0.4 },
-                    pressed &&
-                      boardCards.length === 5 &&
-                      !revealing && { opacity: 0.85 },
+                    !canReveal && { opacity: 0.4 },
+                    pressed && canReveal && { opacity: 0.85 },
                   ]}
                 >
                   <Text style={styles.primaryCtaText}>
                     {revealing
                       ? "Evaluating Winner…"
-                      : `Reveal Cards & Declare Winner (${boardCards.length}/5)`}
+                      : wonByFold
+                        ? "Declare Winner (everyone else folded)"
+                        : `Reveal Cards & Declare Winner (${boardCards.length}/5)`}
                   </Text>
                 </Pressable>
               </ScrollView>
@@ -1488,6 +1900,105 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY,
     color: COLORS.systemBlue,
     fontSize: 15,
+    fontWeight: "600",
+  },
+
+  analyzeBtn: {
+    height: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemIndigo,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  visionStatusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 4,
+  },
+  visionStatusText: {
+    ...TYPE.footnote,
+    flex: 1,
+  },
+  visionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: SPACING.cardRadius,
+    padding: 14,
+    gap: 8,
+  },
+  visionPill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  visionPillText: {
+    fontFamily: FONT_FAMILY,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  visionDetailText: {
+    ...TYPE.footnote,
+    color: COLORS.labelSecondary,
+  },
+  visionHintText: {
+    ...TYPE.caption1,
+    color: COLORS.labelTertiary,
+  },
+  visionLoadingRow: {
+    minHeight: SPACING.buttonHeight,
+    borderRadius: SPACING.buttonRadius,
+    backgroundColor: COLORS.systemBlueTint,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  visionLoadingText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  actionLogRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  actionLogDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginTop: 7,
+    backgroundColor: COLORS.systemBlue,
+  },
+  actionLogText: {
+    ...TYPE.footnote,
+    color: COLORS.label,
+    flex: 1,
+  },
+  foldPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: COLORS.fillTertiary,
+  },
+  foldPillActive: {
+    backgroundColor: COLORS.systemRedTint,
+  },
+  foldPillText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.labelSecondary,
+    fontSize: 13,
     fontWeight: "600",
   },
 

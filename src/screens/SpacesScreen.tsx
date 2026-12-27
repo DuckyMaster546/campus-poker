@@ -214,6 +214,23 @@ export function SpacesScreen({
 
                 <Text style={styles.handSummary}>{hand.aiSummary}</Text>
 
+                {hand.actionLog && hand.actionLog.length > 0 ? (
+                  <View style={styles.actionLogBox}>
+                    <View style={styles.actionLogHeader}>
+                      <Ionicons name="eye" size={12} color={COLORS.systemBlue} />
+                      <Text style={styles.actionLogHeaderText}>
+                        AI VISION · PLAY-BY-PLAY{hand.potEstimate ? ` · POT ${hand.potEstimate.toUpperCase()}` : ""}
+                      </Text>
+                    </View>
+                    {hand.actionLog.map((line, i) => (
+                      <View key={`${hand.id}-action-${i}`} style={styles.actionLogRow}>
+                        <View style={styles.actionLogDot} />
+                        <Text style={styles.actionLogText}>{line}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
                 {/* Footer: Vector Reactions + Watch / Share */}
                 <View style={styles.handFooter}>
                   <View style={styles.reactRow}>
@@ -584,6 +601,42 @@ const styles = StyleSheet.create({
   handSummary: {
     ...TYPE.footnote,
     color: COLORS.labelSecondary,
+  },
+  actionLogBox: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
+    padding: 10,
+    gap: 5,
+  },
+  actionLogHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginBottom: 2,
+  },
+  actionLogHeaderText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  actionLogRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  actionLogDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    marginTop: 6,
+    backgroundColor: COLORS.systemBlue,
+  },
+  actionLogText: {
+    ...TYPE.footnote,
+    color: COLORS.label,
+    flex: 1,
   },
   handFooter: {
     flexDirection: "row",

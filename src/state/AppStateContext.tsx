@@ -16,6 +16,7 @@ import {
 import {
   dealRandomHoleCards,
   determineHandWinners,
+  type HandShowdownOutcome,
 } from "../lib/pokerEvaluator";
 import {
   createUuid,
@@ -116,10 +117,22 @@ interface AppStateContextValue {
   revealHandAndLog: (
     boardCards: PlayingCard[],
     note?: string,
+    options?: RevealHandOptions,
   ) => Promise<LoggedHand | null>;
   toggleHandReaction: (handId: string, emoji: "fire" | "skull") => void;
   togglePublicGameRsvp: (gameId: string) => void;
   resetDemoData: () => Promise<void>;
+}
+
+export interface RevealHandOptions {
+  // Players who folded (AI-detected or host-marked) — excluded from the showdown.
+  foldedPlayers?: string[];
+  // AI vision play-by-play to store with the hand.
+  actionLog?: string[];
+  potEstimate?: string;
+  // AI vision broadcast summary; used instead of a second commentary call.
+  aiSummary?: string;
+  visionUsed?: boolean;
 }
 
 const AppStateContext = createContext<AppStateContextValue | null>(null);
@@ -700,27 +713,57 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async (
       boardCards: PlayingCard[],
       note?: string,
+      options?: RevealHandOptions,
     ): Promise<LoggedHand | null> => {
-      if (!activeTable || boardCards.length !== 5) return null;
+      if (!activeTable) return null;
 
       const lockedPlayers = activeTable.seats.filter(
         (s) => s.locked && s.holeCards.length === 2,
       );
       if (lockedPlayers.length === 0) return null;
 
-      const outcome = determineHandWinners(
-        boardCards,
-        lockedPlayers.map((s) => ({
-          id: s.id,
-          name: s.name,
-          university: s.university,
-          holeCards: s.holeCards,
-        })),
+      const foldedSet = new Set(
+        (options?.foldedPlayers ?? []).map((n) => n.trim().toLowerCase()),
       );
+      let contenders = lockedPlayers.filter(
+        (s) => !foldedSet.has(s.name.trim().toLowerCase()),
+      );
+      // Never fold everyone out of the hand.
+      if (contenders.length === 0) contenders = lockedPlayers;
+      const wonByFold = contenders.length === 1 && contenders.length < lockedPlayers.length;
 
-      const primaryWinner = outcome.winners[0];
+      // Normally the full 5-card board is required; if everyone else folded,
+      // the last player standing wins even if the board never ran out.
+      if (boardCards.length !== 5 && !(wonByFold && boardCards.length <= 5)) {
+        return null;
+      }
+      if (!wonByFold && boardCards.length < 3) return null;
+
+      let outcome: HandShowdownOutcome | null = null;
+      if (!wonByFold) {
+        outcome = determineHandWinners(
+          boardCards,
+          contenders.map((s) => ({
+            id: s.id,
+            name: s.name,
+            university: s.university,
+            holeCards: s.holeCards,
+          })),
+        );
+      }
+
+      const primaryWinner = outcome
+        ? outcome.winners[0]
+        : {
+            name: contenders[0].name,
+            university: contenders[0].university,
+            evaluation: { rankName: "Won by fold", detail: "Everyone else folded" },
+          };
+      const headline = outcome
+        ? outcome.headline
+        : `${primaryWinner.name} (${primaryWinner.university.toUpperCase()}) won — everyone else folded`;
       let aiSummary = note?.trim()
-        ? `${outcome.headline}. ${note.trim()}`
+        ? `${headline}. ${note.trim()}`
         : `${primaryWinner.name} (${primaryWinner.university.toUpperCase()}) takes down Hand #${activeTable.handNumber} with ${primaryWinner.evaluation.detail} at ${activeTable.title}.`;
 
       const handId = createUuid();
@@ -738,7 +781,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             tableTitle: activeTable.title,
             transcript: note,
             boardCards,
-            players: outcome.results.map((r) => ({
+            players: (outcome
+              ? outcome.results
+              : contenders.map((s) => ({
+                  name: s.name,
+                  university: s.university,
+                  holeCards: s.holeCards,
+                  evaluation: { rankName: "Won by fold" },
+                }))
+            ).map((r) => ({
               name: r.name,
               university: r.university,
               cards: r.holeCards,
@@ -758,7 +809,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             : Promise.resolve(null),
         ]);
 
-        if (edgeRes?.aiSummary) {
+        if (options?.aiSummary?.trim()) {
+          // Keep the AI video vision broadcast summary from the analysis step.
+          aiSummary = options.aiSummary.trim();
+        } else if (edgeRes?.aiSummary) {
           aiSummary = edgeRes.aiSummary;
         }
         if (uploadRes) {
@@ -778,18 +832,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         location: activeTable.location,
         handNumber: activeTable.handNumber,
         boardCards,
-        players: outcome.results.map((r) => ({
-          name: r.name,
-          university: r.university,
-          cards: r.holeCards,
-          handRank: r.evaluation.rankName,
-          detail: r.evaluation.detail,
-          isWinner: r.isWinner,
-        })),
+        players: [
+          ...(outcome
+            ? outcome.results.map((r) => ({
+                name: r.name,
+                university: r.university,
+                cards: r.holeCards,
+                handRank: r.evaluation.rankName,
+                detail: r.evaluation.detail,
+                isWinner: r.isWinner,
+              }))
+            : contenders.map((s) => ({
+                name: s.name,
+                university: s.university,
+                cards: s.holeCards,
+                handRank: "Won by fold",
+                detail: "Everyone else folded",
+                isWinner: true,
+              }))),
+          ...lockedPlayers
+            .filter((s) => !contenders.includes(s))
+            .map((s) => ({
+              name: s.name,
+              university: s.university,
+              cards: s.holeCards,
+              handRank: "Folded",
+              detail: "Folded",
+              isWinner: false,
+              folded: true,
+            })),
+        ],
         winnerName: primaryWinner.name,
         winnerUniversity: primaryWinner.university,
         winnerHandRank: primaryWinner.evaluation.rankName,
         aiSummary,
+        actionLog: options?.actionLog?.length ? options.actionLog : undefined,
+        potEstimate: options?.potEstimate?.trim() || undefined,
+        visionUsed: options?.visionUsed || undefined,
         clipUri: finalClipUri,
         clipMediaType: finalClipMediaType,
         reactions: { fire: 1, skull: 0 },
