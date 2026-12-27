@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { Session } from "@supabase/supabase-js";
 import React, {
   createContext,
   useCallback,
@@ -9,18 +10,36 @@ import React, {
 } from "react";
 import { createInitialSeedState } from "../data/seedData";
 import {
+  deriveDisplayNameFromEmail,
+  resolveEduEmail,
+} from "../lib/eduDomain";
+import {
   dealRandomHoleCards,
   determineHandWinners,
 } from "../lib/pokerEvaluator";
 import {
   createUuid,
+  fetchProfileFromSupabase,
   generateJoinCode,
   invokeAnalyzeHandEdge,
   isSupabaseConfigured,
   normalizeJoinCode,
+  sendEduOtp,
+  signOutSupabase,
+  supabase,
   syncHandRevealToSupabase,
+  syncInviteToSupabase,
+  syncSeatToSupabase,
   syncTableToSupabase,
+  updateHandClipUrlInSupabase,
+  upsertProfileToSupabase,
+  verifyEduOtp,
 } from "../lib/supabase";
+import {
+  inferClipMediaType,
+  isPlayableClipUri,
+  uploadTableClip,
+} from "../lib/videoStorage";
 import type { CampusId } from "../theme";
 import type {
   LiveTable,
@@ -58,22 +77,42 @@ export interface JoinTableResult {
   tableId?: string;
 }
 
+export interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+}
+
 interface AppStateContextValue {
   state: PersistedAppState;
   hydrated: boolean;
   syncMode: "live" | "local";
+  isAuthenticated: boolean;
+  uploadingClip: boolean;
   activeTable: LiveTable | null;
   activeSeat: SeatedPlayer | null;
   completeOnboarding: (name: string, campus: CampusId) => void;
   reopenOnboarding: () => void;
   updateProfile: (name: string, campus: CampusId) => void;
+  sendEduCode: (rawEmail: string) => Promise<AuthActionResult>;
+  verifyEduCode: (rawEmail: string, code: string) => Promise<AuthActionResult>;
+  previewEduVerifiedDemo: (rawEmail: string) => AuthActionResult;
+  signOut: () => Promise<void>;
   hostTable: (input: HostTableInput) => LiveTable;
   openExistingTableAsHost: (tableId: string) => void;
   joinTableByCode: (code: string) => JoinTableResult;
   leaveActiveTable: () => void;
   lockMyHoleCards: (cards: PlayingCard[]) => void;
   addDemoFriendToTable: () => void;
-  setActiveTableClip: (uri: string | undefined, durationSec?: number) => void;
+  setActiveTableClip: (
+    uri: string | undefined,
+    durationSec?: number,
+    mimeType?: string,
+  ) => void;
+  attachHandClip: (
+    handId: string,
+    localUri: string,
+    mimeType?: string,
+  ) => Promise<LoggedHand | null>;
   revealHandAndLog: (
     boardCards: PlayingCard[],
     note?: string,
@@ -90,7 +129,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     createInitialSeedState(),
   );
   const [hydrated, setHydrated] = useState(false);
+  const [authSession, setAuthSession] = useState<Session | null>(null);
+  const [uploadingClip, setUploadingClip] = useState(false);
 
+  // 1. Hydrate local AsyncStorage state
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem(STORAGE_KEY)
@@ -116,10 +158,72 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // 2. Persist state to AsyncStorage
   useEffect(() => {
     if (!hydrated) return;
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
   }, [state, hydrated]);
+
+  // 3. Hydrate Supabase Auth session & subscribe to auth state changes
+  const hydrateProfileFromSession = useCallback(async (session: Session) => {
+    const user = session.user;
+    const email = user.email ?? "";
+    const resolved = resolveEduEmail(email);
+    const remote = await fetchProfileFromSupabase(user.id);
+
+    const campus: CampusId =
+      remote?.university ?? resolved.campus ?? "ucla";
+    const eduVerified = Boolean(remote?.edu_verified || resolved.valid);
+    const displayName =
+      remote?.display_name ||
+      (typeof user.user_metadata?.display_name === "string" &&
+      user.user_metadata.display_name.trim()
+        ? user.user_metadata.display_name.trim()
+        : deriveDisplayNameFromEmail(email));
+
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        userId: user.id,
+        email: email || prev.profile.email,
+        name: displayName || prev.profile.name,
+        campus,
+        eduVerified,
+      },
+    }));
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setAuthSession(data.session ?? null);
+        if (data.session) {
+          void hydrateProfileFromSession(data.session);
+        }
+      })
+      .catch(() => {});
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (!mounted) return;
+        setAuthSession(session ?? null);
+        if (session) {
+          void hydrateProfileFromSession(session);
+        }
+      },
+    );
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [hydrateProfileFromSession]);
 
   const activeTable = useMemo(() => {
     if (!state.activeTableId) return null;
@@ -135,11 +239,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const completeOnboarding = useCallback((name: string, campus: CampusId) => {
     const cleanName = name.trim() || "Daksh";
-    setState((prev) => ({
-      ...prev,
-      profile: { name: cleanName, campus },
-      hasCompletedOnboarding: true,
-    }));
+    setState((prev) => {
+      const nextProfile = {
+        ...prev.profile,
+        name: cleanName,
+        campus: prev.profile.eduVerified ? prev.profile.campus : campus,
+      };
+      if (nextProfile.userId) {
+        void upsertProfileToSupabase({
+          id: nextProfile.userId,
+          display_name: nextProfile.name,
+          email: nextProfile.email ?? null,
+          university: nextProfile.campus,
+          edu_verified: Boolean(nextProfile.eduVerified),
+        });
+      }
+      return {
+        ...prev,
+        profile: nextProfile,
+        hasCompletedOnboarding: true,
+      };
+    });
   }, []);
 
   const reopenOnboarding = useCallback(() => {
@@ -148,9 +268,131 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback((name: string, campus: CampusId) => {
     const cleanName = name.trim() || "Player";
+    setState((prev) => {
+      const nextProfile = {
+        ...prev.profile,
+        name: cleanName,
+        campus,
+      };
+      if (nextProfile.userId) {
+        void upsertProfileToSupabase({
+          id: nextProfile.userId,
+          display_name: nextProfile.name,
+          email: nextProfile.email ?? null,
+          university: nextProfile.campus,
+          edu_verified: Boolean(nextProfile.eduVerified),
+        });
+      }
+      return {
+        ...prev,
+        profile: nextProfile,
+      };
+    });
+  }, []);
+
+  const sendEduCode = useCallback(
+    async (rawEmail: string): Promise<AuthActionResult> => {
+      const resolved = resolveEduEmail(rawEmail);
+      if (!resolved.valid || !resolved.campus) {
+        return { ok: false, error: resolved.error ?? "Invalid .edu email." };
+      }
+      const res = await sendEduOtp(
+        resolved.normalizedEmail,
+        state.profile.name,
+      );
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      return { ok: true };
+    },
+    [state.profile.name],
+  );
+
+  const verifyEduCode = useCallback(
+    async (rawEmail: string, code: string): Promise<AuthActionResult> => {
+      const resolved = resolveEduEmail(rawEmail);
+      if (!resolved.valid || !resolved.campus) {
+        return { ok: false, error: resolved.error ?? "Invalid .edu email." };
+      }
+      const cleanCode = code.replace(/\D/g, "");
+      if (cleanCode.length !== 6) {
+        return { ok: false, error: "Enter the 6-digit code from your email." };
+      }
+
+      const res = await verifyEduOtp(resolved.normalizedEmail, cleanCode);
+      if (!res.ok || !res.session) {
+        return {
+          ok: false,
+          error: res.error ?? "Code verification failed. Try again.",
+        };
+      }
+
+      const userId = res.session.user.id;
+      const displayName =
+        state.profile.name.trim() ||
+        deriveDisplayNameFromEmail(resolved.normalizedEmail);
+
+      await upsertProfileToSupabase({
+        id: userId,
+        display_name: displayName,
+        email: resolved.normalizedEmail,
+        university: resolved.campus,
+        edu_verified: true,
+      });
+
+      setAuthSession(res.session);
+      setState((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          userId,
+          email: resolved.normalizedEmail,
+          name: displayName,
+          campus: resolved.campus!,
+          eduVerified: true,
+        },
+      }));
+
+      return { ok: true };
+    },
+    [state.profile.name],
+  );
+
+  const previewEduVerifiedDemo = useCallback(
+    (rawEmail: string): AuthActionResult => {
+      const resolved = resolveEduEmail(rawEmail);
+      if (!resolved.valid || !resolved.campus) {
+        return { ok: false, error: resolved.error ?? "Invalid .edu email." };
+      }
+      setState((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          email: resolved.normalizedEmail,
+          campus: resolved.campus!,
+          eduVerified: true,
+          name:
+            prev.profile.name.trim() ||
+            deriveDisplayNameFromEmail(resolved.normalizedEmail),
+        },
+      }));
+      return { ok: true };
+    },
+    [],
+  );
+
+  const signOut = useCallback(async () => {
+    await signOutSupabase();
+    setAuthSession(null);
     setState((prev) => ({
       ...prev,
-      profile: { name: cleanName, campus },
+      profile: {
+        name: prev.profile.name,
+        campus: prev.profile.campus,
+        userId: undefined,
+        email: undefined,
+        eduVerified: false,
+      },
     }));
   }, []);
 
@@ -161,7 +403,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const hostName = state.profile.name.trim() || "Host";
       const hostCampus = state.profile.campus;
 
-      // Deal host 2 starter cards (they can also lock/change anytime) + 2 pre-seated friends in demo so reveal works fast
       const hostCards = dealRandomHoleCards([]);
       const friend1Cards = dealRandomHoleCards(hostCards);
       const friend2Cards = dealRandomHoleCards([...hostCards, ...friend1Cards]);
@@ -195,7 +436,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const newTable: LiveTable = {
         id,
         joinCode,
-        title: input.title.trim() || (input.mode === "tourney" ? "Dorm Tourney" : "Friday Dorm Table"),
+        title:
+          input.title.trim() ||
+          (input.mode === "tourney" ? "Dorm Tourney" : "Friday Dorm Table"),
         campus: hostCampus,
         hostName,
         hostUniversity: hostCampus,
@@ -241,6 +484,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }));
 
       void syncTableToSupabase(newTable);
+      if (newPublicListing) {
+        void syncInviteToSupabase(newPublicListing);
+      }
       return newTable;
     },
     [state.profile],
@@ -263,7 +509,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (rawCode: string): JoinTableResult => {
       const clean = normalizeJoinCode(rawCode);
       if (clean.length !== 6) {
-        return { ok: false, message: "Enter a 6-character table code (e.g. UCL-482)." };
+        return {
+          ok: false,
+          message: "Enter a 6-character table code (e.g. UCL-482).",
+        };
       }
 
       const found = state.tables.find(
@@ -282,6 +531,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         (s) => s.name.toLowerCase() === myName.toLowerCase(),
       );
       const seatId = existingSeat ? existingSeat.id : createUuid();
+      const seatObj: SeatedPlayer = existingSeat
+        ? { ...existingSeat, university: myUni }
+        : {
+            id: seatId,
+            name: myName,
+            university: myUni,
+            holeCards: [],
+            locked: false,
+            joinedViaQr: true,
+          };
 
       setState((prev) => ({
         ...prev,
@@ -290,24 +549,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           if (existingSeat) {
             return {
               ...t,
-              seats: t.seats.map((s) =>
-                s.id === existingSeat.id ? { ...s, university: myUni } : s,
-              ),
+              seats: t.seats.map((s) => (s.id === existingSeat.id ? seatObj : s)),
             };
           }
           return {
             ...t,
-            seats: [
-              ...t.seats,
-              {
-                id: seatId,
-                name: myName,
-                university: myUni,
-                holeCards: [],
-                locked: false,
-                joinedViaQr: true,
-              },
-            ],
+            seats: [...t.seats, seatObj],
           };
         }),
         activeTableId: found.id,
@@ -315,6 +562,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         activeSeatPlayerId: seatId,
       }));
 
+      void syncSeatToSupabase(found.id, seatObj);
       return { ok: true, message: `Joined ${found.title}`, tableId: found.id };
     },
     [state.tables, state.profile],
@@ -356,7 +604,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const table = prev.tables.find((t) => t.id === prev.activeTableId);
       if (!table || table.seats.length >= table.maxSeats) return prev;
 
-      const existingNames = new Set(table.seats.map((s) => s.name.toLowerCase()));
+      const existingNames = new Set(
+        table.seats.map((s) => s.name.toLowerCase()),
+      );
       const nextFriend =
         DEMO_FRIENDS.find((f) => !existingNames.has(f.name.toLowerCase())) ?? {
           name: `Player ${table.seats.length + 1}`,
@@ -375,6 +625,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         joinedViaQr: true,
       };
 
+      void syncSeatToSupabase(table.id, newSeat);
+
       return {
         ...prev,
         tables: prev.tables.map((t) =>
@@ -385,20 +637,63 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setActiveTableClip = useCallback(
-    (uri: string | undefined, durationSec?: number) => {
+    (uri: string | undefined, durationSec?: number, mimeType?: string) => {
       setState((prev) => {
         if (!prev.activeTableId) return prev;
         return {
           ...prev,
           tables: prev.tables.map((t) =>
             t.id === prev.activeTableId
-              ? { ...t, activeClipUri: uri, activeClipDurationSec: durationSec }
+              ? {
+                  ...t,
+                  activeClipUri: uri,
+                  activeClipDurationSec: durationSec,
+                  activeClipMimeType: mimeType,
+                }
               : t,
           ),
         };
       });
     },
     [],
+  );
+
+  const attachHandClip = useCallback(
+    async (
+      handId: string,
+      localUri: string,
+      mimeType?: string,
+    ): Promise<LoggedHand | null> => {
+      const target = state.hands.find((h) => h.id === handId);
+      if (!target) return null;
+
+      setUploadingClip(true);
+      try {
+        const uploaded = await uploadTableClip({
+          localUri,
+          sessionId: target.tableId,
+          handId: target.id,
+          mimeType,
+        });
+
+        const updatedHand: LoggedHand = {
+          ...target,
+          clipUri: uploaded.publicUrl,
+          clipMediaType: uploaded.mediaType,
+        };
+
+        setState((prev) => ({
+          ...prev,
+          hands: prev.hands.map((h) => (h.id === handId ? updatedHand : h)),
+        }));
+
+        void updateHandClipUrlInSupabase(handId, uploaded.publicUrl);
+        return updatedHand;
+      } finally {
+        setUploadingClip(false);
+      }
+    },
+    [state.hands],
   );
 
   const revealHandAndLog = useCallback(
@@ -408,7 +703,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     ): Promise<LoggedHand | null> => {
       if (!activeTable || boardCards.length !== 5) return null;
 
-      // Ensure every seated player has 2 cards to evaluate
       const lockedPlayers = activeTable.seats.filter(
         (s) => s.locked && s.holeCards.length === 2,
       );
@@ -429,27 +723,52 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ? `${outcome.headline}. ${note.trim()}`
         : `${primaryWinner.name} (${primaryWinner.university.toUpperCase()}) takes down Hand #${activeTable.handNumber} with ${primaryWinner.evaluation.detail} at ${activeTable.title}.`;
 
-      // Try Supabase Edge Function analyze-hand for AI broadcast summary
-      const edgeRes = await invokeAnalyzeHandEdge({
-        tableTitle: activeTable.title,
-        transcript: note,
-        boardCards,
-        players: outcome.results.map((r) => ({
-          name: r.name,
-          university: r.university,
-          cards: r.holeCards,
-          handRank: r.evaluation.rankName,
-        })),
-        winnerName: primaryWinner.name,
-        winnerUniversity: primaryWinner.university,
-        winnerHandRank: primaryWinner.evaluation.rankName,
-      });
+      const handId = createUuid();
 
-      if (edgeRes?.aiSummary) {
-        aiSummary = edgeRes.aiSummary;
+      // Upload clip to Supabase Storage (or keep local URI in Demo mode) in parallel with AI summary
+      setUploadingClip(Boolean(activeTable.activeClipUri && isPlayableClipUri(activeTable.activeClipUri)));
+      let finalClipUri = activeTable.activeClipUri;
+      let finalClipMediaType = activeTable.activeClipUri
+        ? inferClipMediaType(activeTable.activeClipUri, activeTable.activeClipMimeType)
+        : undefined;
+
+      try {
+        const [edgeRes, uploadRes] = await Promise.all([
+          invokeAnalyzeHandEdge({
+            tableTitle: activeTable.title,
+            transcript: note,
+            boardCards,
+            players: outcome.results.map((r) => ({
+              name: r.name,
+              university: r.university,
+              cards: r.holeCards,
+              handRank: r.evaluation.rankName,
+            })),
+            winnerName: primaryWinner.name,
+            winnerUniversity: primaryWinner.university,
+            winnerHandRank: primaryWinner.evaluation.rankName,
+          }),
+          activeTable.activeClipUri && isPlayableClipUri(activeTable.activeClipUri)
+            ? uploadTableClip({
+                localUri: activeTable.activeClipUri,
+                sessionId: activeTable.id,
+                handId,
+                mimeType: activeTable.activeClipMimeType,
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (edgeRes?.aiSummary) {
+          aiSummary = edgeRes.aiSummary;
+        }
+        if (uploadRes) {
+          finalClipUri = uploadRes.publicUrl;
+          finalClipMediaType = uploadRes.mediaType;
+        }
+      } finally {
+        setUploadingClip(false);
       }
 
-      const handId = createUuid();
       const revealedHand: LoggedHand = {
         id: handId,
         tableId: activeTable.id,
@@ -471,13 +790,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         winnerUniversity: primaryWinner.university,
         winnerHandRank: primaryWinner.evaluation.rankName,
         aiSummary,
-        clipUri: activeTable.activeClipUri,
+        clipUri: finalClipUri,
+        clipMediaType: finalClipMediaType,
         reactions: { fire: 1, skull: 0 },
         userReactions: { fire: true },
         revealedAt: new Date().toISOString(),
       };
 
-      // Advance table to next hand and deal fresh locked demo cards for friends
       setState((prev) => ({
         ...prev,
         hands: [revealedHand, ...prev.hands],
@@ -498,6 +817,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             handNumber: t.handNumber + 1,
             activeClipUri: undefined,
             activeClipDurationSec: undefined,
+            activeClipMimeType: undefined,
             seats: refreshedSeats,
           };
         }),
@@ -543,16 +863,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           const exists = g.rsvps.some(
             (r) => r.name.toLowerCase() === me.name.toLowerCase(),
           );
-          if (exists) {
-            return {
-              ...g,
-              rsvps: g.rsvps.filter(
-                (r) => r.name.toLowerCase() !== me.name.toLowerCase(),
-              ),
-            };
-          }
-          if (g.rsvps.length >= g.maxSeats) return g;
-          return { ...g, rsvps: [...g.rsvps, me] };
+          const nextListing = exists
+            ? {
+                ...g,
+                rsvps: g.rsvps.filter(
+                  (r) => r.name.toLowerCase() !== me.name.toLowerCase(),
+                ),
+              }
+            : g.rsvps.length >= g.maxSeats
+              ? g
+              : { ...g, rsvps: [...g.rsvps, me] };
+          void syncInviteToSupabase(nextListing);
+          return nextListing;
         }),
       }));
     },
@@ -560,6 +882,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetDemoData = useCallback(async () => {
+    await signOutSupabase();
+    setAuthSession(null);
     await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
     setState(createInitialSeedState());
   }, []);
@@ -568,11 +892,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     state,
     hydrated,
     syncMode: isSupabaseConfigured ? "live" : "local",
+    isAuthenticated: Boolean(authSession?.user || state.profile.eduVerified),
+    uploadingClip,
     activeTable,
     activeSeat,
     completeOnboarding,
     reopenOnboarding,
     updateProfile,
+    sendEduCode,
+    verifyEduCode,
+    previewEduVerifiedDemo,
+    signOut,
     hostTable,
     openExistingTableAsHost,
     joinTableByCode,
@@ -580,6 +910,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     lockMyHoleCards,
     addDemoFriendToTable,
     setActiveTableClip,
+    attachHandClip,
     revealHandAndLog,
     toggleHandReaction,
     togglePublicGameRsvp,

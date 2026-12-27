@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { BroadcastClipModal } from "../components/BroadcastClipModal";
+import { EduAuthModal } from "../components/EduAuthModal";
 import { UniversityBadge } from "../components/UniversityBadge";
 import { useAppState } from "../state/AppStateContext";
 import {
@@ -25,7 +26,9 @@ export function ProfileScreen() {
   const {
     state,
     syncMode,
+    isAuthenticated,
     updateProfile,
+    signOut,
     reopenOnboarding,
     resetDemoData,
   } = useAppState();
@@ -33,6 +36,7 @@ export function ProfileScreen() {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(state.profile.name);
   const [selectedClip, setSelectedClip] = useState<LoggedHand | null>(null);
+  const [eduModalOpen, setEduModalOpen] = useState(false);
 
   const myNameLower = state.profile.name.trim().toLowerCase();
 
@@ -56,6 +60,13 @@ export function ProfileScreen() {
     updateProfile(nameDraft, state.profile.campus);
     setEditingName(false);
   };
+
+  const syncLabel =
+    syncMode === "live"
+      ? isAuthenticated
+        ? "Live · Verified"
+        : "Live · Guest"
+      : "Local Demo";
 
   return (
     <View style={styles.screen}>
@@ -113,7 +124,18 @@ export function ProfileScreen() {
                   />
                 </Pressable>
               )}
-              <UniversityBadge campus={state.profile.campus} size="sm" />
+              <View style={styles.badgeLine}>
+                <UniversityBadge
+                  campus={state.profile.campus}
+                  size="sm"
+                  verified={Boolean(state.profile.eduVerified)}
+                />
+                {state.profile.eduVerified && state.profile.email ? (
+                  <Text style={styles.emailSub} numberOfLines={1}>
+                    {state.profile.email}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
 
@@ -137,6 +159,79 @@ export function ProfileScreen() {
               <Text style={styles.statValue}>{stats.clips}</Text>
               <Text style={styles.statLabel}>Clips</Text>
             </View>
+          </View>
+        </View>
+
+        {/* Campus .edu Verification — iOS Inset Grouped List */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>CAMPUS ACCOUNT</Text>
+          <View style={styles.groupedCard}>
+            <Pressable
+              onPress={() => setEduModalOpen(true)}
+              style={({ pressed }) => [
+                styles.listRow,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View style={styles.rowLeft}>
+                <Ionicons
+                  name={
+                    state.profile.eduVerified
+                      ? "checkmark-circle"
+                      : "school-outline"
+                  }
+                  size={21}
+                  color={
+                    state.profile.eduVerified
+                      ? COLORS.systemGreen
+                      : COLORS.systemBlue
+                  }
+                />
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text style={styles.rowTitle}>
+                    {state.profile.eduVerified
+                      ? "Campus Email Verified"
+                      : "Verify Campus Email"}
+                  </Text>
+                  <Text style={styles.clipSub} numberOfLines={1}>
+                    {state.profile.eduVerified && state.profile.email
+                      ? state.profile.email
+                      : "Unlock verified checkmark with your .edu address"}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={COLORS.labelTertiary}
+              />
+            </Pressable>
+
+            {state.profile.eduVerified ? (
+              <>
+                <View style={styles.insetDivider} />
+                <Pressable
+                  onPress={() => void signOut()}
+                  style={({ pressed }) => [
+                    styles.listRow,
+                    pressed && styles.rowPressed,
+                  ]}
+                >
+                  <View style={styles.rowLeft}>
+                    <Ionicons
+                      name="log-out-outline"
+                      size={21}
+                      color={COLORS.systemRed}
+                    />
+                    <Text
+                      style={[styles.rowTitle, { color: COLORS.systemRed }]}
+                    >
+                      Sign Out
+                    </Text>
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
           </View>
         </View>
 
@@ -323,13 +418,11 @@ export function ProfileScreen() {
                       backgroundColor:
                         syncMode === "live"
                           ? COLORS.systemGreen
-                          : COLORS.systemBlue,
+                          : COLORS.systemYellow,
                     },
                   ]}
                 />
-                <Text style={styles.rowDetail}>
-                  {syncMode === "live" ? "Live Sync" : "Local Demo"}
-                </Text>
+                <Text style={styles.rowDetail}>{syncLabel}</Text>
               </View>
             </View>
           </View>
@@ -340,6 +433,11 @@ export function ProfileScreen() {
         visible={Boolean(selectedClip)}
         hand={selectedClip}
         onClose={() => setSelectedClip(null)}
+      />
+
+      <EduAuthModal
+        visible={eduModalOpen}
+        onClose={() => setEduModalOpen(false)}
       />
     </View>
   );
@@ -354,17 +452,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.page,
     paddingTop: 12,
     paddingBottom: 36,
-    gap: SPACING.section,
+    gap: 24,
   },
   largeTitle: {
     ...TYPE.largeTitle,
   },
   sectionBlock: {
-    gap: 8,
+    gap: 7,
   },
   sectionHeader: {
     ...TYPE.sectionHeader,
-    paddingHorizontal: 14,
+    marginLeft: 16,
   },
   groupedCard: {
     backgroundColor: COLORS.surface,
@@ -378,9 +476,9 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: COLORS.systemBlueTint,
     alignItems: "center",
     justifyContent: "center",
@@ -388,7 +486,7 @@ const styles = StyleSheet.create({
   avatarLetter: {
     fontFamily: FONT_FAMILY,
     color: COLORS.systemBlue,
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: "700",
   },
   nameRow: {
@@ -399,6 +497,15 @@ const styles = StyleSheet.create({
   nameText: {
     ...TYPE.title2,
   },
+  badgeLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  emailSub: {
+    ...TYPE.footnote,
+    flex: 1,
+  },
   editRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -406,19 +513,20 @@ const styles = StyleSheet.create({
   },
   nameInput: {
     flex: 1,
-    fontFamily: FONT_FAMILY,
     backgroundColor: COLORS.surfaceElevated,
     borderRadius: 8,
     paddingHorizontal: 10,
-    minHeight: 38,
+    paddingVertical: 7,
+    fontFamily: FONT_FAMILY,
     color: COLORS.label,
-    fontSize: 17,
+    fontSize: 16,
   },
   saveBtn: {
     backgroundColor: COLORS.systemBlue,
-    paddingHorizontal: 14,
-    minHeight: 38,
     borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 34,
     alignItems: "center",
     justifyContent: "center",
   },

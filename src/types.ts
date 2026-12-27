@@ -24,10 +24,14 @@ export interface PlayingCard {
 
 export type TableMode = "game" | "tourney";
 export type TableVisibility = "public" | "campus";
+export type ClipMediaType = "video" | "image";
 
 export interface UserProfile {
   name: string;
   campus: CampusId;
+  userId?: string;
+  email?: string;
+  eduVerified?: boolean;
 }
 
 export interface SeatedPlayer {
@@ -54,6 +58,7 @@ export interface LiveTable {
   handNumber: number;
   activeClipUri?: string;
   activeClipDurationSec?: number;
+  activeClipMimeType?: string;
   status: "live" | "ended";
   createdAt: string;
 }
@@ -82,6 +87,7 @@ export interface LoggedHand {
   winnerHandRank: string;
   aiSummary: string;
   clipUri?: string;
+  clipMediaType?: ClipMediaType;
   reactions: {
     fire: number;
     skull: number;

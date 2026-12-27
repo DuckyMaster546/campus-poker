@@ -19,6 +19,7 @@
     "expo-clipboard": "~58.0.4",
     "expo-image-picker": "~58.0.10",
     "expo-status-bar": "~58.0.6",
+    "expo-video": "~58.0.14",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",

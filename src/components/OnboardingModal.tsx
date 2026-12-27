@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useAppState } from "../state/AppStateContext";
 import {
   CAMPUS_IDS,
   CAMPUS_META,
@@ -18,6 +19,8 @@ import {
   TYPE,
   type CampusId,
 } from "../theme";
+import { EduAuthModal } from "./EduAuthModal";
+import { UniversityBadge } from "./UniversityBadge";
 
 export function OnboardingModal({
   visible,
@@ -30,9 +33,11 @@ export function OnboardingModal({
   initialCampus: CampusId;
   onComplete: (name: string, campus: CampusId) => void;
 }) {
+  const { state } = useAppState();
   const [step, setStep] = useState<0 | 1>(0);
   const [name, setName] = useState(initialName);
   const [campus, setCampus] = useState<CampusId>(initialCampus);
+  const [eduModalOpen, setEduModalOpen] = useState(false);
 
   useEffect(() => {
     if (visible) {
@@ -41,6 +46,13 @@ export function OnboardingModal({
       setCampus(initialCampus);
     }
   }, [visible, initialName, initialCampus]);
+
+  // Keep campus synced when user verifies .edu inside onboarding
+  useEffect(() => {
+    if (state.profile.eduVerified) {
+      setCampus(state.profile.campus);
+    }
+  }, [state.profile.eduVerified, state.profile.campus]);
 
   const finish = () => onComplete(name.trim() || "Daksh", campus);
 
@@ -57,10 +69,7 @@ export function OnboardingModal({
           <View style={styles.navBar}>
             <View style={styles.navSide}>
               {step === 1 ? (
-                <Pressable
-                  onPress={() => setStep(0)}
-                  style={styles.navBtn}
-                >
+                <Pressable onPress={() => setStep(0)} style={styles.navBtn}>
                   <Ionicons
                     name="chevron-back"
                     size={20}
@@ -103,6 +112,19 @@ export function OnboardingModal({
                   campus games and tourneys.
                 </Text>
 
+                {state.profile.eduVerified && state.profile.email ? (
+                  <View style={styles.verifiedBanner}>
+                    <UniversityBadge
+                      campus={state.profile.campus}
+                      size="sm"
+                      verified
+                    />
+                    <Text style={styles.verifiedEmail} numberOfLines={1}>
+                      {state.profile.email}
+                    </Text>
+                  </View>
+                ) : null}
+
                 {/* Inset Grouped Form */}
                 <View style={styles.group}>
                   <Text style={styles.sectionHeader}>YOUR NAME</Text>
@@ -143,7 +165,9 @@ export function OnboardingModal({
                                 ]}
                               />
                               <View>
-                                <Text style={styles.campusName}>{meta.name}</Text>
+                                <Text style={styles.campusName}>
+                                  {meta.name}
+                                </Text>
                                 <Text style={styles.campusFull}>
                                   {meta.fullName}
                                 </Text>
@@ -163,15 +187,40 @@ export function OnboardingModal({
                   </View>
                 </View>
 
-                <Pressable
-                  onPress={() => setStep(1)}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    pressed && { opacity: 0.85 },
-                  ]}
-                >
-                  <Text style={styles.primaryBtnText}>Continue</Text>
-                </Pressable>
+                <View style={styles.actionStack}>
+                  <Pressable
+                    onPress={() => setStep(1)}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {state.profile.eduVerified
+                        ? "Continue"
+                        : "Continue as Guest"}
+                    </Text>
+                  </Pressable>
+
+                  {!state.profile.eduVerified ? (
+                    <Pressable
+                      onPress={() => setEduModalOpen(true)}
+                      style={({ pressed }) => [
+                        styles.secondaryBtn,
+                        pressed && { opacity: 0.78 },
+                      ]}
+                    >
+                      <Ionicons
+                        name="school-outline"
+                        size={18}
+                        color={COLORS.systemBlue}
+                      />
+                      <Text style={styles.secondaryBtnText}>
+                        Verify .edu Email
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             ) : (
               <View style={styles.body}>
@@ -252,8 +301,8 @@ export function OnboardingModal({
                         Auto-Reveal Winner & Broadcast Clip
                       </Text>
                       <Text style={styles.featureSub}>
-                        End the hand to evaluate the winner, log it to your
-                        University Space, and export a 9:16 clip.
+                        End the hand to evaluate the winner, upload the table
+                        clip, and play it back with the live poker HUD.
                       </Text>
                     </View>
                   </View>
@@ -266,13 +315,18 @@ export function OnboardingModal({
                     pressed && { opacity: 0.85 },
                   ]}
                 >
-                  <Text style={styles.primaryBtnText}>Get Started</Text>
+                  <Text style={styles.primaryBtnText}>Start Playing</Text>
                 </Pressable>
               </View>
             )}
           </ScrollView>
         </View>
       </View>
+
+      <EduAuthModal
+        visible={eduModalOpen}
+        onClose={() => setEduModalOpen(false)}
+      />
     </Modal>
   );
 }
@@ -284,11 +338,11 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    maxHeight: "94%",
     backgroundColor: COLORS.surface,
     borderTopLeftRadius: SPACING.sheetRadius,
     borderTopRightRadius: SPACING.sheetRadius,
-    paddingBottom: 24,
+    maxHeight: "92%",
+    overflow: "hidden",
   },
   grabberWrap: {
     alignItems: "center",
@@ -298,24 +352,26 @@ const styles = StyleSheet.create({
   grabber: {
     width: 36,
     height: 5,
-    borderRadius: 3,
+    borderRadius: 2.5,
     backgroundColor: COLORS.grabber,
   },
   navBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: SPACING.page,
+    paddingHorizontal: 16,
     minHeight: SPACING.minTouch,
+    borderBottomWidth: SPACING.hairline,
+    borderBottomColor: COLORS.separator,
   },
   navSide: {
-    minWidth: 72,
+    width: 74,
   },
   navBtn: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: SPACING.minTouch,
-    paddingHorizontal: 4,
+    gap: 2,
   },
   navBtnText: {
     fontFamily: FONT_FAMILY,
@@ -326,22 +382,20 @@ const styles = StyleSheet.create({
   dots: {
     flexDirection: "row",
     gap: 6,
-    alignItems: "center",
   },
   dot: {
     width: 7,
     height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.labelTertiary,
+    borderRadius: 3.5,
+    backgroundColor: COLORS.surfaceQuaternary,
   },
   dotActive: {
-    width: 20,
     backgroundColor: COLORS.systemBlue,
   },
   scrollBody: {
-    paddingHorizontal: SPACING.sheet,
-    paddingTop: 8,
-    paddingBottom: 16,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 32,
   },
   body: {
     gap: 16,
@@ -355,19 +409,34 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: {
-    ...TYPE.largeTitle,
-    fontSize: 30,
-    lineHeight: 36,
+    ...TYPE.title2,
   },
   subtitle: {
     ...TYPE.subheadline,
+    lineHeight: 21,
+  },
+  verifiedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.systemGreenTint,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  verifiedEmail: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
+    fontSize: 14,
+    fontWeight: "500",
+    flex: 1,
   },
   group: {
-    gap: 6,
+    gap: 7,
   },
   sectionHeader: {
     ...TYPE.sectionHeader,
-    paddingHorizontal: 14,
+    marginLeft: 12,
   },
   groupedBox: {
     backgroundColor: COLORS.surfaceElevated,
@@ -379,6 +448,7 @@ const styles = StyleSheet.create({
     color: COLORS.label,
     fontSize: 17,
     paddingHorizontal: 16,
+    paddingVertical: 13,
     minHeight: SPACING.minTouch,
   },
   campusRow: {
@@ -387,7 +457,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 11,
-    minHeight: SPACING.minTouch,
+    minHeight: 52,
   },
   rowPressed: {
     backgroundColor: COLORS.surfaceQuaternary,
@@ -414,26 +484,59 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.separator,
     marginLeft: 38,
   },
+  actionStack: {
+    gap: 10,
+    marginTop: 2,
+  },
+  primaryBtn: {
+    backgroundColor: COLORS.systemBlue,
+    borderRadius: SPACING.buttonRadius,
+    minHeight: 50,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  secondaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: COLORS.systemBlueTint,
+    borderRadius: SPACING.buttonRadius,
+    minHeight: 48,
+    paddingHorizontal: 16,
+  },
+  secondaryBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 16,
+    fontWeight: "600",
+  },
   featureList: {
     backgroundColor: COLORS.surfaceElevated,
     borderRadius: SPACING.cardRadius,
-    paddingHorizontal: 16,
     paddingVertical: 6,
   },
   featureRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingVertical: 14,
+    alignItems: "flex-start",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   featureDivider: {
     height: SPACING.hairline,
     backgroundColor: COLORS.separator,
-    marginLeft: 56,
+    marginLeft: 66,
   },
   featureIconBox: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
@@ -443,19 +546,6 @@ const styles = StyleSheet.create({
   },
   featureSub: {
     ...TYPE.footnote,
-  },
-  primaryBtn: {
-    marginTop: 6,
-    height: SPACING.buttonHeight,
-    borderRadius: SPACING.buttonRadius,
-    backgroundColor: COLORS.systemBlue,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryBtnText: {
-    fontFamily: FONT_FAMILY,
-    color: "#FFFFFF",
-    fontSize: 17,
-    fontWeight: "600",
+    lineHeight: 18,
   },
 });

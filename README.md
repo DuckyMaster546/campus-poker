@@ -1,32 +1,40 @@
-# Campus Poker — Table Cam & Private QR Hole Cards
+# Campus Poker
 
-A dead-simple, camera-first social poker companion for college dorms (**$0 DIY Hustler Casino Live**). Strictly play-chips / social entertainment — no real-money gambling.
+DIY Hustler Casino Live for college dorm poker nights — built with Expo (React Native + Web), Apple Human Interface Guidelines (iOS Dark Mode), and Supabase.
 
-## How It Works
-1. **Prop one phone to film the table** (**Play -> Host Game / Tourney**) and show the QR code.
-2. **Friends scan the QR / enter the 6-char code** (**Play -> Join with QR / Code**) with their **University Tag** (`UCLA`, `USC`, `UC Berkeley`, `Stanford`) and tap their **2 private hole cards** (hidden until the hand ends).
-3. **End Hand & Reveal Winner:** Confirm or AI auto-detect the 5 board cards -> the real Texas Hold'em hand evaluator unlocks everyone's cards, declares who won, logs the hand to the University Space, and creates a **9:16 Broadcast Clip Card** ready for Instagram Reels and Snap Stories.
+## Features
 
-## 3 Clean Tabs
-- **Play:** Host a **Casual Game** or **Tourney** (with a compact live blind timer inside the Table Cam) or Join any live table via QR/code.
-- **Spaces:** Browse **University Spaces** (logged games, tourneys, and revealed hand clips per campus) and **Public Games** (open games & tourneys to join or RSVP).
-- **You:** Your Name, editable University Tag, Games/Wins/Clips stats, logged hands, and Replay Intro / Reset Demo Data.
+- **Table Cam + QR Private Hole Cards (`Play`):** Host a Casual Game or Tourney with a blind timer, display a scannable table QR code, and let friends join on their own phone to lock 2 private hole cards (hidden until showdown).
+- **Verified `.edu` Campus Accounts:** Sign in with a 6-digit `.edu` email code (`@ucla.edu`, `@g.ucla.edu`, `@usc.edu`, `@berkeley.edu`, `@stanford.edu`, and subdomains) to unlock your verified campus checkmark and authenticated Live Sync. Guest / Local Demo mode works right out of the box without any keys.
+- **Real Video Upload + Live Broadcast HUD:** Record or pick a table clip, upload it to Supabase Storage (`table-clips` bucket), and play it back full-bleed inside a 9:16 Broadcast Clip frame with the Hustler-style revealed hole cards HUD overlaid on top.
+- **University Spaces & Public Games (`Spaces`):** Browse your campus feed of logged hands and clips, or RSVP and jump into open public games and tourneys.
 
 ## Quick Start
+
 ```bash
 npm install
 npx expo start
 ```
-Press `i` for Xcode iOS Simulator, `w` for web, or scan the QR code with Expo Go.
 
-### Optional Live Supabase Sync
-Copy `.env.example` to `.env` and add your `campus-poker` Supabase project's `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
-- Migrations: `supabase/migrations/001_campus_poker.sql`, `supabase/migrations/002_table_cam_hands.sql`
-- Edge Function: `supabase/functions/analyze-hand/index.ts` (optional `XAI_API_KEY` or `OPENAI_API_KEY` secret for LLM broadcast commentary; instant structured fallback otherwise).
+Press **`i`** for iOS Simulator, **`w`** for Web, or scan the QR code with Expo Go.
+
+## Enabling Live Sync, `.edu` Auth & Cloud Video Storage
+
+1. Copy `.env.example` to `.env` (never commit `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Open your **Supabase Dashboard -> Project Settings -> API** and paste:
+   - `EXPO_PUBLIC_SUPABASE_URL`
+   - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+3. Apply the SQL migrations in `supabase/migrations/`:
+   - `001_campus_poker.sql` — `sessions`, `session_players`, `highlights`, `invites` + Realtime + RLS
+   - `002_table_cam_hands.sql` — `table_hands`, `hand_hole_cards` + Realtime + RLS
+   - `003_auth_profiles_and_storage.sql` — `public.profiles`, private `.edu` auto-profile trigger, and the `table-clips` Storage bucket (50 MB limit)
+4. *(Optional AI Commentary)* In **Supabase Dashboard -> Edge Functions -> Secrets**, set `XAI_API_KEY` or `OPENAI_API_KEY` for the `analyze-hand` Edge Function.
 
 ## Scripts
-```bash
-npm run typecheck   # TypeScript check
-npm test            # Vitest unit tests (Texas Hold'em evaluator + tournament clock)
-npm run export:web  # Expo web production bundle
-```
+
+- `npm run typecheck` — TypeScript check (`tsc --noEmit`)
+- `npm test` — Vitest unit tests (Texas Hold'em hand evaluator, tournament clock, `.edu` domain resolver)
+- `npm run export:web` — Production Expo Web bundle

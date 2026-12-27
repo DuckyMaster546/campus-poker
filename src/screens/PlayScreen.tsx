@@ -169,6 +169,7 @@ export function PlayScreen() {
           setActiveTableClip(
             result.assets[0].uri,
             Math.round((result.assets[0].duration ?? 15000) / 1000),
+            result.assets[0].mimeType ?? undefined,
           );
           return;
         }
@@ -191,6 +192,7 @@ export function PlayScreen() {
         setActiveTableClip(
           result.assets[0].uri,
           Math.round((result.assets[0].duration ?? 18000) / 1000),
+          result.assets[0].mimeType ?? undefined,
         );
       }
     } catch {

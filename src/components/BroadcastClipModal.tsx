@@ -1,6 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import * as ImagePicker from "expo-image-picker";
+import { useVideoPlayer, VideoView } from "expo-video";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -10,10 +14,54 @@ import {
   View,
 } from "react-native";
 import { formatCard } from "../lib/pokerEvaluator";
+import { inferClipMediaType, isPlayableClipUri } from "../lib/videoStorage";
+import { useAppState } from "../state/AppStateContext";
 import { CAMPUS_META, COLORS, FONT_FAMILY, SPACING, TYPE } from "../theme";
 import type { LoggedHand } from "../types";
 import { CardBadge } from "./CardBadge";
 import { UniversityBadge } from "./UniversityBadge";
+
+function ClipVideoBackdrop({
+  uri,
+  muted,
+  paused,
+  onTogglePlay,
+}: {
+  uri: string;
+  muted: boolean;
+  paused: boolean;
+  onTogglePlay: () => void;
+}) {
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = true;
+    p.muted = muted;
+    p.play();
+  });
+
+  useEffect(() => {
+    player.muted = muted;
+  }, [player, muted]);
+
+  useEffect(() => {
+    if (paused) {
+      player.pause();
+    } else {
+      player.play();
+    }
+  }, [player, paused]);
+
+  return (
+    <Pressable onPress={onTogglePlay} style={StyleSheet.absoluteFill}>
+      <VideoView
+        player={player}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        nativeControls={false}
+      />
+      <View style={styles.videoScrim} pointerEvents="none" />
+    </Pressable>
+  );
+}
 
 export function BroadcastClipModal({
   visible,
@@ -24,22 +72,60 @@ export function BroadcastClipModal({
   hand: LoggedHand | null;
   onClose: () => void;
 }) {
+  const { state, attachHandClip, uploadingClip } = useAppState();
   const [screenshotMode, setScreenshotMode] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(false);
 
-  if (!hand) return null;
+  // Pull latest hand from state so attaching a video updates immediately
+  const liveHand = hand
+    ? state.hands.find((h) => h.id === hand.id) ?? hand
+    : null;
 
-  const campus = CAMPUS_META[hand.campus];
+  useEffect(() => {
+    if (visible) {
+      setScreenshotMode(false);
+      setPaused(false);
+    }
+  }, [visible, liveHand?.id]);
+
+  if (!liveHand) return null;
+
+  const campus = CAMPUS_META[liveHand.campus];
+  const hasRealMedia = isPlayableClipUri(liveHand.clipUri);
+  const mediaType = liveHand.clipMediaType ?? inferClipMediaType(liveHand.clipUri);
+  const isVideo = hasRealMedia && mediaType === "video";
+  const isImage = hasRealMedia && mediaType === "image";
+
+  const handleAttachVideo = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["videos", "images"],
+        quality: 0.7,
+      });
+      if (!result.canceled && result.assets[0]?.uri) {
+        const asset = result.assets[0];
+        await attachHandClip(liveHand.id, asset.uri, asset.mimeType ?? undefined);
+      }
+    } catch {
+      // picker canceled or unavailable
+    }
+  };
 
   const handleShare = async () => {
-    const boardStr = hand.boardCards.map(formatCard).join(" ");
-    const playerLines = hand.players
+    const boardStr = liveHand.boardCards.map(formatCard).join(" ");
+    const playerLines = liveHand.players
       .map(
         (p) =>
           `${p.isWinner ? "Winner: " : ""}${p.name} (${p.university.toUpperCase()}): ${p.cards.map(formatCard).join(" ")} — ${p.handRank}`,
       )
       .join("\n");
+    const clipLine =
+      liveHand.clipUri && liveHand.clipUri.startsWith("http")
+        ? `\nClip: ${liveHand.clipUri}`
+        : "";
     await Share.share({
-      message: `${hand.tableTitle} · Hand #${hand.handNumber}\nBoard: ${boardStr}\n${playerLines}\n\n${hand.aiSummary}\n#CampusPoker #${campus.name}`,
+      message: `${liveHand.tableTitle} · Hand #${liveHand.handNumber}\nBoard: ${boardStr}\n${playerLines}\n\n${liveHand.aiSummary}${clipLine}\n#CampusPoker #${campus.name}`,
     });
   };
 
@@ -79,7 +165,7 @@ export function BroadcastClipModal({
                   color={COLORS.label}
                 />
                 <Text style={styles.exitShotText}>
-                  Tap to exit Screenshot Mode
+                  Tap to exit Clean HUD Mode
                 </Text>
               </Pressable>
             </View>
@@ -89,143 +175,270 @@ export function BroadcastClipModal({
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {/* 9:16 Broadcast Clip Card */}
-            <View style={styles.broadcastCard}>
-              <View style={styles.broadcastHeader}>
-                <View style={styles.liveTag}>
-                  <View
-                    style={[
-                      styles.liveDot,
-                      hand.tableMode === "tourney" && {
-                        backgroundColor: COLORS.systemIndigo,
-                      },
-                    ]}
+            {/* 9:16 Broadcast Clip Frame (Video/Image + Live Poker HUD Overlay) */}
+            <View
+              style={[
+                styles.broadcastCard,
+                hasRealMedia && styles.broadcastCardMedia,
+              ]}
+            >
+              {isVideo && liveHand.clipUri ? (
+                <ClipVideoBackdrop
+                  uri={liveHand.clipUri}
+                  muted={muted}
+                  paused={paused}
+                  onTogglePlay={() => setPaused((p) => !p)}
+                />
+              ) : isImage && liveHand.clipUri ? (
+                <>
+                  <Image
+                    source={{ uri: liveHand.clipUri }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
                   />
-                  <Text style={styles.liveTagText}>
-                    {hand.tableMode === "tourney"
-                      ? "CAMPUS TOURNEY"
-                      : "TABLE CAM"}
+                  <View style={styles.videoScrim} pointerEvents="none" />
+                </>
+              ) : null}
+
+              {/* Top Broadcast HUD */}
+              <View style={styles.hudTop}>
+                <View style={styles.broadcastHeader}>
+                  <View style={styles.liveTag}>
+                    <View
+                      style={[
+                        styles.liveDot,
+                        liveHand.tableMode === "tourney" && {
+                          backgroundColor: COLORS.systemIndigo,
+                        },
+                      ]}
+                    />
+                    <Text style={styles.liveTagText}>
+                      {liveHand.tableMode === "tourney"
+                        ? "CAMPUS TOURNEY"
+                        : "TABLE CAM"}
+                    </Text>
+                  </View>
+
+                  <View style={styles.topRightRow}>
+                    {isVideo && !screenshotMode ? (
+                      <Pressable
+                        onPress={() => setMuted((m) => !m)}
+                        style={styles.videoControlPill}
+                        accessibilityLabel={muted ? "Unmute video" : "Mute video"}
+                      >
+                        <Ionicons
+                          name={muted ? "volume-mute" : "volume-high"}
+                          size={14}
+                          color="#FFFFFF"
+                        />
+                      </Pressable>
+                    ) : null}
+                    {isVideo && !screenshotMode ? (
+                      <Pressable
+                        onPress={() => setPaused((p) => !p)}
+                        style={styles.videoControlPill}
+                        accessibilityLabel={paused ? "Play video" : "Pause video"}
+                      >
+                        <Ionicons
+                          name={paused ? "play" : "pause"}
+                          size={14}
+                          color="#FFFFFF"
+                        />
+                      </Pressable>
+                    ) : null}
+                    <UniversityBadge
+                      campus={liveHand.campus}
+                      size="sm"
+                      verified={
+                        state.profile.eduVerified &&
+                        state.profile.campus === liveHand.campus
+                      }
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.tableBanner}>
+                  <Text style={styles.tableTitle}>{liveHand.tableTitle}</Text>
+                  <Text style={styles.tableMeta}>
+                    Hand #{liveHand.handNumber} · {liveHand.location}
                   </Text>
                 </View>
-                <UniversityBadge campus={hand.campus} size="sm" />
               </View>
 
-              <View style={styles.tableBanner}>
-                <Text style={styles.tableTitle}>{hand.tableTitle}</Text>
-                <Text style={styles.tableMeta}>
-                  Hand #{hand.handNumber} · {hand.location}
-                </Text>
-              </View>
+              {/* Middle Spacer when playing real video so the table action shows */}
+              {hasRealMedia ? <View style={styles.videoStageSpacer} /> : null}
 
-              {/* Winner Hero */}
-              <View style={styles.winnerBox}>
-                <View style={styles.winnerEyebrowRow}>
-                  <Ionicons
-                    name="trophy"
-                    size={13}
-                    color={COLORS.systemYellow}
-                  />
-                  <Text style={styles.winnerEyebrow}>HAND WINNER</Text>
+              {/* Bottom Poker Broadcast HUD */}
+              <View style={styles.hudBottom}>
+                {/* Winner Hero */}
+                <View
+                  style={[
+                    styles.winnerBox,
+                    hasRealMedia && styles.hudGlassBox,
+                  ]}
+                >
+                  <View style={styles.winnerLabelRow}>
+                    <Ionicons
+                      name="trophy"
+                      size={13}
+                      color={COLORS.systemYellow}
+                    />
+                    <Text style={styles.winnerLabel}>WINNER</Text>
+                  </View>
+                  <View style={styles.winnerRow}>
+                    <Text style={styles.winnerName}>{liveHand.winnerName}</Text>
+                    <UniversityBadge
+                      campus={liveHand.winnerUniversity}
+                      size="xs"
+                      verified={
+                        state.profile.eduVerified &&
+                        liveHand.winnerName.toLowerCase() ===
+                          state.profile.name.trim().toLowerCase()
+                      }
+                    />
+                  </View>
+                  <Text style={styles.winnerRank}>
+                    {liveHand.winnerHandRank}
+                  </Text>
                 </View>
-                <View style={styles.winnerRow}>
-                  <Text style={styles.winnerName}>{hand.winnerName}</Text>
-                  <UniversityBadge campus={hand.winnerUniversity} size="sm" />
-                </View>
-                <Text style={styles.winnerRank}>{hand.winnerHandRank}</Text>
-              </View>
 
-              {/* 5-Card Board */}
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionLabel}>BOARD</Text>
-                <View style={styles.boardRow}>
-                  {hand.boardCards.map((card, i) => (
-                    <CardBadge key={i} card={card} size="md" />
-                  ))}
+                {/* Board Cards */}
+                <View style={styles.sectionBlock}>
+                  <Text style={styles.sectionLabel}>BOARD</Text>
+                  <View style={styles.boardRow}>
+                    {liveHand.boardCards.map((c, idx) => (
+                      <CardBadge
+                        key={`${c.rank}-${c.suit}-${idx}`}
+                        card={c}
+                        size="md"
+                      />
+                    ))}
+                  </View>
                 </View>
-              </View>
 
-              {/* Revealed Hole Cards */}
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionLabel}>REVEALED HOLE CARDS</Text>
-                <View style={styles.playersGroup}>
-                  {hand.players.map((p, idx) => (
-                    <React.Fragment key={`${p.name}-${idx}`}>
-                      {idx > 0 ? <View style={styles.rowDivider} /> : null}
+                {/* Revealed Hole Cards HUD */}
+                <View style={styles.sectionBlock}>
+                  <Text style={styles.sectionLabel}>REVEALED HOLE CARDS</Text>
+                  <View style={styles.playersList}>
+                    {liveHand.players.map((p) => (
                       <View
+                        key={p.name}
                         style={[
-                          styles.playerRow,
-                          p.isWinner && styles.playerRowWinner,
+                          styles.playerHudRow,
+                          hasRealMedia && styles.hudGlassRow,
+                          p.isWinner && styles.playerHudRowWinner,
                         ]}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <View style={styles.playerNameRow}>
-                            {p.isWinner ? (
-                              <Ionicons
-                                name="trophy"
-                                size={13}
-                                color={COLORS.systemYellow}
-                              />
-                            ) : null}
+                        <View style={styles.playerLeft}>
+                          <View style={styles.playerNameLine}>
                             <Text style={styles.playerName}>{p.name}</Text>
-                            <UniversityBadge campus={p.university} size="xs" />
+                            <UniversityBadge
+                              campus={p.university}
+                              size="xs"
+                              verified={
+                                state.profile.eduVerified &&
+                                p.name.toLowerCase() ===
+                                  state.profile.name.trim().toLowerCase()
+                              }
+                            />
                           </View>
                           <Text
                             style={[
-                              styles.playerHandRank,
+                              styles.playerRank,
                               p.isWinner && { color: COLORS.systemGreen },
                             ]}
                           >
-                            {p.detail || p.handRank}
+                            {p.handRank}
                           </Text>
                         </View>
-                        <View style={styles.holeCardsRow}>
-                          {p.cards.map((c, ci) => (
-                            <CardBadge key={ci} card={c} size="sm" />
+                        <View style={styles.holePair}>
+                          {p.cards.map((c, idx) => (
+                            <CardBadge
+                              key={`${p.name}-${idx}`}
+                              card={c}
+                              size="sm"
+                            />
                           ))}
                         </View>
                       </View>
-                    </React.Fragment>
-                  ))}
+                    ))}
+                  </View>
                 </View>
-              </View>
 
-              {/* AI Commentary */}
-              <View style={styles.summaryBox}>
-                <Text style={styles.summaryText}>"{hand.aiSummary}"</Text>
-              </View>
+                {/* AI Commentary */}
+                <View
+                  style={[
+                    styles.summaryBox,
+                    hasRealMedia && styles.hudGlassBox,
+                  ]}
+                >
+                  <Text style={styles.summaryText}>{liveHand.aiSummary}</Text>
+                </View>
 
-              <View style={styles.watermarkRow}>
-                <Text style={styles.watermark}>CAMPUS POKER · PLAY CHIPS</Text>
-                <Text style={styles.watermark}>9:16 REELS READY</Text>
+                <Text style={styles.watermark}>
+                  CAMPUS POKER · {campus.name} · TABLE CAM HUD
+                </Text>
               </View>
             </View>
 
             {!screenshotMode ? (
-              <View style={styles.bottomActions}>
+              <View style={styles.actionsStack}>
                 <Pressable
-                  onPress={() => setScreenshotMode(true)}
+                  onPress={handleAttachVideo}
+                  disabled={uploadingClip}
                   style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    pressed && { opacity: 0.8 },
+                    styles.attachBtn,
+                    pressed && { opacity: 0.78 },
                   ]}
                 >
-                  <Ionicons
-                    name="expand-outline"
-                    size={18}
-                    color={COLORS.systemBlue}
-                  />
-                  <Text style={styles.secondaryText}>Screenshot</Text>
+                  {uploadingClip ? (
+                    <ActivityIndicator size="small" color={COLORS.systemBlue} />
+                  ) : (
+                    <Ionicons
+                      name={hasRealMedia ? "film-outline" : "videocam-outline"}
+                      size={18}
+                      color={COLORS.systemBlue}
+                    />
+                  )}
+                  <Text style={styles.attachBtnText}>
+                    {uploadingClip
+                      ? "Uploading Table Video..."
+                      : hasRealMedia
+                        ? "Replace Table Video"
+                        : "Attach Table Video"}
+                  </Text>
                 </Pressable>
-                <Pressable
-                  onPress={handleShare}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    pressed && { opacity: 0.85 },
-                  ]}
-                >
-                  <Ionicons name="share-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.primaryText}>Share Clip</Text>
-                </Pressable>
+
+                <View style={styles.actionsRow}>
+                  <Pressable
+                    onPress={() => setScreenshotMode(true)}
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <Ionicons
+                      name="expand-outline"
+                      size={17}
+                      color={COLORS.label}
+                    />
+                    <Text style={styles.secondaryBtnText}>Clean HUD</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleShare}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Ionicons
+                      name="share-outline"
+                      size={17}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.primaryBtnText}>Share Clip</Text>
+                  </Pressable>
+                </View>
               </View>
             ) : null}
           </ScrollView>
@@ -238,34 +451,38 @@ export function BroadcastClipModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.sheetBackdrop,
+    justifyContent: "flex-end",
   },
   sheet: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: SPACING.sheetRadius,
+    borderTopRightRadius: SPACING.sheetRadius,
+    maxHeight: "94%",
+    overflow: "hidden",
   },
   grabberWrap: {
     alignItems: "center",
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   grabber: {
     width: 36,
     height: 5,
-    borderRadius: 3,
+    borderRadius: 2.5,
     backgroundColor: COLORS.grabber,
   },
   navBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: SPACING.page,
+    paddingHorizontal: 16,
     minHeight: SPACING.minTouch,
     borderBottomWidth: SPACING.hairline,
     borderBottomColor: COLORS.separator,
   },
   navSide: {
-    minWidth: 64,
+    width: 70,
   },
   navTitle: {
     ...TYPE.headline,
@@ -284,48 +501,79 @@ const styles = StyleSheet.create({
   exitWrap: {
     alignItems: "center",
     paddingTop: 14,
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   exitShotPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     backgroundColor: COLORS.surfaceElevated,
-    paddingHorizontal: 14,
-    minHeight: 36,
     borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   exitShotText: {
-    ...TYPE.footnote,
+    fontFamily: FONT_FAMILY,
     color: COLORS.label,
+    fontSize: 13,
     fontWeight: "500",
   },
   scrollContent: {
-    padding: SPACING.page,
-    paddingBottom: 32,
-    gap: 16,
-    alignItems: "center",
+    padding: 16,
+    paddingBottom: 28,
+    gap: 14,
   },
   broadcastCard: {
-    width: "100%",
-    maxWidth: 400,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.bg,
     borderRadius: 20,
     borderWidth: SPACING.hairline,
-    borderColor: COLORS.separator,
-    padding: 18,
-    gap: 16,
+    borderColor: COLORS.separatorOpaque,
+    padding: 16,
+    gap: 14,
+    overflow: "hidden",
+  },
+  broadcastCardMedia: {
+    minHeight: 560,
+    justifyContent: "space-between",
+  },
+  videoScrim: {
+    position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+    backgroundColor: "rgba(0, 0, 0, 0.42)",
+  },
+  hudTop: {
+    gap: 8,
+    zIndex: 2,
+  },
+  videoStageSpacer: {
+    minHeight: 110,
+  },
+  hudBottom: {
+    gap: 12,
+    zIndex: 2,
   },
   broadcastHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
+  topRightRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  videoControlPill: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "rgba(28, 28, 30, 0.78)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   liveTag: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: "rgba(28, 28, 30, 0.85)",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
@@ -333,170 +581,190 @@ const styles = StyleSheet.create({
   liveDot: {
     width: 7,
     height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.systemGreen,
+    borderRadius: 3.5,
+    backgroundColor: COLORS.systemRed,
   },
   liveTagText: {
     fontFamily: FONT_FAMILY,
     color: COLORS.label,
     fontSize: 11,
-    fontWeight: "600",
+    fontWeight: "700",
     letterSpacing: 0.5,
   },
   tableBanner: {
     gap: 2,
   },
   tableTitle: {
-    ...TYPE.title2,
+    ...TYPE.title3,
   },
   tableMeta: {
     ...TYPE.footnote,
   },
   winnerBox: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: SPACING.cardRadius,
-    padding: 14,
-    gap: 4,
+    backgroundColor: COLORS.surface,
+    borderRadius: 14,
+    padding: 13,
+    gap: 5,
+    borderWidth: SPACING.hairline,
+    borderColor: "rgba(48, 209, 88, 0.35)",
   },
-  winnerEyebrowRow: {
+  hudGlassBox: {
+    backgroundColor: "rgba(28, 28, 30, 0.84)",
+  },
+  hudGlassRow: {
+    backgroundColor: "rgba(28, 28, 30, 0.84)",
+  },
+  winnerLabelRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
   },
-  winnerEyebrow: {
+  winnerLabel: {
     fontFamily: FONT_FAMILY,
     color: COLORS.systemYellow,
     fontSize: 11,
-    fontWeight: "600",
-    letterSpacing: 0.6,
+    fontWeight: "700",
+    letterSpacing: 0.7,
   },
   winnerRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: 2,
   },
   winnerName: {
-    ...TYPE.title2,
+    fontFamily: FONT_FAMILY,
+    color: COLORS.label,
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.3,
   },
   winnerRank: {
-    ...TYPE.headline,
+    fontFamily: FONT_FAMILY,
     color: COLORS.systemGreen,
+    fontSize: 15,
+    fontWeight: "600",
   },
   sectionBlock: {
-    gap: 8,
+    gap: 7,
   },
   sectionLabel: {
     ...TYPE.sectionHeader,
-    fontSize: 12,
+    marginLeft: 2,
   },
   boardRow: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
     gap: 6,
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: SPACING.cardRadius,
-    padding: 10,
   },
-  playersGroup: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: SPACING.cardRadius,
-    overflow: "hidden",
+  playersList: {
+    gap: 7,
   },
-  rowDivider: {
-    height: SPACING.hairline,
-    backgroundColor: COLORS.separator,
-    marginLeft: 12,
-  },
-  playerRow: {
+  playerHudRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 10,
+    paddingVertical: 9,
   },
-  playerRowWinner: {
-    backgroundColor: COLORS.systemGreenTint,
+  playerHudRowWinner: {
+    backgroundColor: "rgba(48, 209, 88, 0.2)",
   },
-  playerNameRow: {
+  playerLeft: {
+    gap: 3,
+    flex: 1,
+  },
+  playerNameLine: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   playerName: {
-    ...TYPE.subheadline,
-    color: COLORS.label,
-    fontWeight: "600",
+    ...TYPE.headline,
+    fontSize: 15,
   },
-  playerHandRank: {
+  playerRank: {
     ...TYPE.caption1,
   },
-  holeCardsRow: {
+  holePair: {
     flexDirection: "row",
     gap: 5,
   },
   summaryBox: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: SPACING.cardRadius,
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
     padding: 12,
   },
   summaryText: {
-    ...TYPE.subheadline,
+    fontFamily: FONT_FAMILY,
     color: COLORS.label,
-    fontStyle: "italic",
-  },
-  watermarkRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingTop: 4,
-    borderTopWidth: SPACING.hairline,
-    borderTopColor: COLORS.separator,
+    fontSize: 14,
+    lineHeight: 20,
   },
   watermark: {
     fontFamily: FONT_FAMILY,
-    color: COLORS.labelTertiary,
+    color: COLORS.labelSecondary,
     fontSize: 10,
     fontWeight: "600",
-    letterSpacing: 0.6,
+    letterSpacing: 1.1,
+    textAlign: "center",
   },
-  bottomActions: {
-    width: "100%",
-    maxWidth: 400,
+  actionsStack: {
+    gap: 10,
+  },
+  attachBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: COLORS.systemBlueTint,
+    borderRadius: SPACING.buttonRadius,
+    minHeight: 46,
+    paddingHorizontal: 14,
+  },
+  attachBtnText: {
+    fontFamily: FONT_FAMILY,
+    color: COLORS.systemBlue,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  actionsRow: {
     flexDirection: "row",
     gap: 10,
   },
   secondaryBtn: {
     flex: 1,
-    height: SPACING.buttonHeight,
-    borderRadius: SPACING.buttonRadius,
-    backgroundColor: COLORS.systemBlueTint,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: SPACING.buttonRadius,
+    minHeight: 48,
+    paddingHorizontal: 12,
   },
-  secondaryText: {
+  secondaryBtnText: {
     fontFamily: FONT_FAMILY,
-    color: COLORS.systemBlue,
-    fontSize: 16,
+    color: COLORS.label,
+    fontSize: 15,
     fontWeight: "600",
   },
   primaryBtn: {
     flex: 1,
-    height: SPACING.buttonHeight,
-    borderRadius: SPACING.buttonRadius,
-    backgroundColor: COLORS.systemBlue,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    backgroundColor: COLORS.systemBlue,
+    borderRadius: SPACING.buttonRadius,
+    minHeight: 48,
+    paddingHorizontal: 12,
   },
-  primaryText: {
+  primaryBtnText: {
     fontFamily: FONT_FAMILY,
     color: "#FFFFFF",
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "600",
   },
 });

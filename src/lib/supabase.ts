@@ -1,7 +1,18 @@
 import "react-native-url-polyfill/auto";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  createClient,
+  type Session,
+  type SupabaseClient,
+} from "@supabase/supabase-js";
 import type { CampusId } from "../theme";
-import type { LiveTable, LoggedHand, PlayingCard } from "../types";
+import type {
+  LiveTable,
+  LoggedHand,
+  PlayingCard,
+  PublicGameListing,
+  SeatedPlayer,
+} from "../types";
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
@@ -14,9 +25,110 @@ export const isSupabaseConfigured = Boolean(
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: {
+        storage: AsyncStorage,
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+      },
     })
   : null;
+
+export interface SupabaseProfileRow {
+  id: string;
+  display_name: string;
+  email: string | null;
+  university: CampusId;
+  edu_verified: boolean;
+}
+
+export async function sendEduOtp(
+  email: string,
+  displayName?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: "Supabase is not configured in .env (running in Local Demo mode).",
+    };
+  }
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: true,
+      data: displayName ? { display_name: displayName } : undefined,
+    },
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+export async function verifyEduOtp(
+  email: string,
+  token: string,
+): Promise<{ ok: boolean; session?: Session | null; error?: string }> {
+  if (!supabase) {
+    return {
+      ok: false,
+      error: "Supabase is not configured in .env (running in Local Demo mode).",
+    };
+  }
+  const cleanToken = token.replace(/\D/g, "").slice(0, 6);
+  const { data, error } = await supabase.auth.verifyOtp({
+    email,
+    token: cleanToken,
+    type: "email",
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, session: data.session };
+}
+
+export async function signOutSupabase(): Promise<void> {
+  if (!supabase) return;
+  try {
+    await supabase.auth.signOut();
+  } catch {
+    // ignore offline sign out failure
+  }
+}
+
+export async function fetchProfileFromSupabase(
+  userId: string,
+): Promise<SupabaseProfileRow | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, display_name, email, university, edu_verified")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as SupabaseProfileRow;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertProfileToSupabase(
+  row: SupabaseProfileRow,
+): Promise<SupabaseProfileRow | null> {
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .upsert(row, { onConflict: "id" })
+      .select("id, display_name, email, university, edu_verified")
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as SupabaseProfileRow;
+  } catch {
+    return null;
+  }
+}
 
 export function normalizeJoinCode(input: string): string {
   return input.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
@@ -74,6 +186,73 @@ export async function syncTableToSupabase(table: LiveTable): Promise<void> {
       },
       { onConflict: "id" },
     );
+
+    if (table.seats.length > 0) {
+      const seatRows = table.seats
+        .filter((s) => isUuid(s.id))
+        .map((s) => ({
+          id: s.id,
+          session_id: table.id,
+          display_name: s.name,
+          buy_ins: 1,
+          total_buy_in: 100,
+          final_stack: 100,
+          joined_via_qr: Boolean(s.joinedViaQr),
+        }));
+      if (seatRows.length > 0) {
+        await supabase
+          .from("session_players")
+          .upsert(seatRows, { onConflict: "id" });
+      }
+    }
+  } catch {
+    // Offline / local fallback
+  }
+}
+
+export async function syncSeatToSupabase(
+  tableId: string,
+  seat: SeatedPlayer,
+): Promise<void> {
+  if (!supabase || !isUuid(tableId) || !isUuid(seat.id)) return;
+  try {
+    await supabase.from("session_players").upsert(
+      {
+        id: seat.id,
+        session_id: tableId,
+        display_name: seat.name,
+        buy_ins: 1,
+        total_buy_in: 100,
+        final_stack: 100,
+        joined_via_qr: Boolean(seat.joinedViaQr),
+      },
+      { onConflict: "id" },
+    );
+  } catch {
+    // Offline / local fallback
+  }
+}
+
+export async function syncInviteToSupabase(
+  listing: PublicGameListing,
+): Promise<void> {
+  if (!supabase) return;
+  try {
+    const cleanId = listing.id.replace(/^pub-/, "");
+    if (!isUuid(cleanId)) return;
+    await supabase.from("invites").upsert(
+      {
+        id: cleanId,
+        campus: listing.campus,
+        title: listing.title,
+        host_name: listing.hostName,
+        location: listing.location,
+        starts_at: new Date().toISOString(),
+        max_seats: listing.maxSeats,
+        rsvps_json: listing.rsvps.map((r) => r.name),
+      },
+      { onConflict: "id" },
+    );
   } catch {
     // Offline / local fallback
   }
@@ -114,6 +293,21 @@ export async function syncHandRevealToSupabase(hand: LoggedHand): Promise<void> 
   }
 }
 
+export async function updateHandClipUrlInSupabase(
+  handId: string,
+  clipUrl: string,
+): Promise<void> {
+  if (!supabase || !isUuid(handId)) return;
+  try {
+    await supabase
+      .from("table_hands")
+      .update({ clip_url: clipUrl })
+      .eq("id", handId);
+  } catch {
+    // Offline / local fallback
+  }
+}
+
 export async function invokeAnalyzeHandEdge(payload: {
   tableTitle: string;
   transcript?: string;
@@ -133,8 +327,8 @@ export async function invokeAnalyzeHandEdge(payload: {
     const { data, error } = await supabase.functions.invoke("analyze-hand", {
       body: payload,
     });
-    if (error || !data || typeof data.aiSummary !== "string") return null;
-    return { aiSummary: data.aiSummary, source: data.source };
+    if (error || !data?.aiSummary) return null;
+    return { aiSummary: String(data.aiSummary), source: data.source };
   } catch {
     return null;
   }
