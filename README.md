@@ -106,15 +106,28 @@ All feature work was committed directly to `main`. There were no earlier pull re
 | [`ef4c0f0`](https://github.com/DuckyMaster546/campus-poker/commit/ef4c0f0) | 2026-12-26 | **AI video vision**: Gemini video + audio analysis, frame fallbacks for OpenAI / xAI, and host override UI |
 | `v0.4.0` | 2026-12-27 | **Open-source release**: MIT license, this README, package metadata, and the repo made public |
 
-## Local Setup
+## Taking Over / Forking This Project
 
-1. Install dependencies:
-   ```bash
-   git clone https://github.com/DuckyMaster546/campus-poker.git
-   cd campus-poker
-   npm install
-   ```
-2. *(Optional, for Live Mode)* Copy the env template and add your Supabase Project URL and anon / publishable key:
+If you want to pick up Campus Poker and run it as your own app, here is the full handoff checklist:
+
+### Prerequisites
+- **Node.js `>= 22.13`** (required by Expo SDK 58)
+- **Expo Go** on iOS/Android, or **Xcode** / **Android Studio** for simulators
+- A free **[Supabase](https://supabase.com)** project (only needed for Live Mode, `.edu` auth, and cloud video uploads)
+- *(Optional)* A **[Google AI Studio](https://aistudio.google.com/apikey)** `GEMINI_API_KEY` (recommended for native video + audio analysis), or an `OPENAI_API_KEY` / `XAI_API_KEY`
+
+### 1. Fork, clone, and run locally (Demo Mode)
+```bash
+git clone https://github.com/<your-username>/campus-poker.git
+cd campus-poker
+npm install
+npx expo start
+```
+Press `i` for iOS Simulator, `a` for Android, `w` for web, or scan the QR code with Expo Go. Without `.env`, the app runs offline in **Local Demo mode** with seeded tables and local clip playback.
+
+### 2. Wire up your own Supabase backend (Live Mode)
+1. Create a new project in the [Supabase Dashboard](https://supabase.com/dashboard).
+2. Copy `.env.example` to `.env` and paste your **Project URL** and **anon / publishable key** (from **Project Settings → API**):
    ```bash
    cp .env.example .env
    ```
@@ -122,27 +135,34 @@ All feature work was committed directly to `main`. There were no earlier pull re
    EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
    EXPO_PUBLIC_SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
    ```
-   Skip this step to run in Local Demo mode.
-3. *(Optional, Live Mode)* In your Supabase project, apply the migrations in `supabase/migrations/` in order:
-   - `001_campus_poker.sql`: `sessions`, `session_players`, `highlights`, `invites` + Realtime + RLS
-   - `002_table_cam_hands.sql`: `table_hands`, `hand_hole_cards` + Realtime + RLS
-   - `003_auth_profiles_and_storage.sql`: `public.profiles`, the `.edu` auto-profile trigger, and the `table-clips` Storage bucket
+3. Apply the three SQL migrations in `supabase/migrations/` in order (either via the Supabase SQL Editor or `supabase db push` after `supabase link --project-ref <your-ref>`):
+   - `001_campus_poker.sql` — `sessions`, `session_players`, `highlights`, `invites` + Realtime + RLS
+   - `002_table_cam_hands.sql` — `table_hands`, `hand_hole_cards` + Realtime + RLS
+   - `003_auth_profiles_and_storage.sql` — `public.profiles`, the `.edu` auto-profile trigger, and the `table-clips` 50 MB Storage bucket
+4. Deploy the AI video vision Edge Function and set your AI key in Supabase Secrets (never put AI keys in `.env`):
+   ```bash
+   supabase functions deploy analyze-hand --no-verify-jwt
+   supabase secrets set GEMINI_API_KEY=your-key-here
+   ```
+   *(Or set `OPENAI_API_KEY` / `XAI_API_KEY` instead—the app will automatically sample video frames on-device.)*
+5. **Email OTP (`.edu` sign-in):** Email auth is enabled by default in Supabase, but the built-in mailer is rate-limited to a few emails/hour. Before launching to a campus, connect a custom SMTP provider (like Resend or Postmark) under **Authentication → SMTP Settings**.
 
-   Then deploy the Edge Function:
-   ```bash
-   supabase functions deploy analyze-hand
-   ```
-4. *(Optional, AI vision)* In **Supabase Dashboard → Edge Functions → Secrets**, add `GEMINI_API_KEY` (recommended), or `OPENAI_API_KEY` / `XAI_API_KEY`. Never put these keys in `.env`, because anything there ships inside the app bundle.
-5. Start the app:
-   ```bash
-   npx expo start
-   ```
-   Press `i` for the iOS Simulator, `a` for Android, `w` for web, or scan the QR code with Expo Go.
-6. Check types and run tests:
-   ```bash
-   npm run typecheck
-   npm test
-   ```
+### 3. Where to customize the codebase
+- **Add more universities / `.edu` domains:** `src/lib/eduDomain.ts` and the domain mapping in `supabase/migrations/003_auth_profiles_and_storage.sql`
+- **Tune AI vision prompts & models:** `supabase/functions/analyze-hand/index.ts`
+- **Core screens & app state:** `src/screens/` (`PlayScreen.tsx`, `SpacesScreen.tsx`, `ProfileScreen.tsx`) and `src/state/AppStateContext.tsx`
+- **Hand evaluation & vision parsing:** `src/lib/pokerEvaluator.ts`, `src/lib/visionParser.ts`, and unit tests in `src/lib/__tests__/`
+- **Legacy v2 cleanup:** `supabase/functions/count-chips` and `supabase/functions/parse-highlight` are left over from an earlier prototype and can be removed if you don't need them
+
+### 4. Shipping to TestFlight / App Store / Play Store
+- Configure [EAS Build](https://docs.expo.dev/build/setup/) (`npx eas-cli build:configure`), update the app name/bundle identifier in `app.json`, and run `eas build --platform ios` or `android`.
+- Keep all copy strictly **play-chips / social entertainment** (no real-money buy-ins, cash-outs, or rake) to stay within App Store / Play Store guidelines.
+
+### Verification commands
+```bash
+npm run typecheck
+npm test
+```
 
 ## License
 
