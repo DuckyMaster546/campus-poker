@@ -7,9 +7,9 @@ import {
 
 describe("eduDomain resolver", () => {
   it("resolves UCLA exact and subdomain .edu addresses", () => {
-    const gUcla = resolveEduEmail("  Daksh@G.UCLA.EDU ");
+    const gUcla = resolveEduEmail("  Bruin@G.UCLA.EDU ");
     expect(gUcla.valid).toBe(true);
-    expect(gUcla.normalizedEmail).toBe("daksh@g.ucla.edu");
+    expect(gUcla.normalizedEmail).toBe("bruin@g.ucla.edu");
     expect(gUcla.domain).toBe("g.ucla.edu");
     expect(gUcla.isEdu).toBe(true);
     expect(gUcla.campus).toBe("ucla");
@@ -35,7 +35,7 @@ describe("eduDomain resolver", () => {
   });
 
   it("rejects personal non-.edu domains with a helpful message", () => {
-    const gmail = resolveEduEmail("daksh@gmail.com");
+    const gmail = resolveEduEmail("someone@gmail.com");
     expect(gmail.valid).toBe(false);
     expect(gmail.isEdu).toBe(false);
     expect(gmail.campus).toBeNull();
@@ -65,7 +65,7 @@ describe("eduDomain resolver", () => {
   });
 
   it("derives a clean display name from email local part", () => {
-    expect(deriveDisplayNameFromEmail("daksh.jain@g.ucla.edu")).toBe("Daksh");
+    expect(deriveDisplayNameFromEmail("alex.kim@g.ucla.edu")).toBe("Alex");
     expect(deriveDisplayNameFromEmail("maya_k@usc.edu")).toBe("Maya");
     expect(deriveDisplayNameFromEmail("")).toBe("Player");
   });

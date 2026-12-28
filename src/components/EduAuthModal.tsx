@@ -165,7 +165,7 @@ export function EduAuthModal({
                         setEmail(val);
                         setErrorMsg(null);
                       }}
-                      placeholder="daksh@g.ucla.edu"
+                      placeholder="you@g.ucla.edu"
                       placeholderTextColor={COLORS.labelTertiary}
                       autoCapitalize="none"
                       autoCorrect={false}

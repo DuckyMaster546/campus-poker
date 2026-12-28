@@ -1,6 +1,13 @@
 {
   "name": "campus-poker",
-  "version": "1.0.0",
+  "version": "0.4.0",
+  "description": "College poker table cam, QR seat locking, AI video vision hand logger, and university spaces (Expo + Supabase).",
+  "license": "MIT",
+  "author": "Daksh Jain",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DuckyMaster546/campus-poker.git"
+  },
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
